@@ -96,7 +96,7 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 .notes.clamp { max-height: 96px; overflow: hidden; position: relative; }
 .notes.clamp::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 36px; background: linear-gradient(transparent, var(--tan-soft)); }
 .timeline .row { align-items: flex-start; }
-.timeline .tdate { flex: none; width: 54px; font-size: 13px; color: var(--muted); padding-top: 2px; }
+.timeline .tdate { flex: none; width: 66px; font-size: 13px; color: var(--muted); padding-top: 2px; }
 .thumb { display: block; margin-top: 8px; width: 120px; height: 90px; object-fit: cover; border-radius: 8px; background: var(--tan-soft); border: 1px solid var(--line); }
 .photo-big { width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px; background: #000; margin: 8px 0; }
 .checked { white-space: pre-wrap; font-size: 15px; }

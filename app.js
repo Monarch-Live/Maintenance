@@ -244,10 +244,18 @@
     var m = String(link || '').match(/\/d\/([^/]+)/) || String(link || '').match(/[?&]id=([^&]+)/);
     return m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w800' : '';
   }
-  function photoThumb(link) {
-    var t = thumbUrl(link);
-    return t ? '<a href="' + esc(link) + '" target="_blank" rel="noopener"><img class="thumb" loading="lazy" src="' + esc(t) + '" alt="Photo"></a>' : '';
+  // A Photo cell can hold several Drive links, one per line.
+  function photoLinks(field) { return String(field || '').split(/\s+/).filter(function (l) { return thumbUrl(l); }); }
+  function photoThumbs(links) {
+    if (typeof links === 'string') links = photoLinks(links);
+    if (!links.length) return '';
+    var g = esc(links.join(' '));
+    return '<div class="thumbs">' + links.map(function (l, i) {
+      return '<button type="button" class="thumb-btn" data-act="viewPhoto" data-gallery="' + g + '" data-i="' + i + '"><img class="thumb" loading="lazy" src="' +
+        esc(thumbUrl(l)) + '" alt="Photo ' + (i + 1) + '"></button>';
+    }).join('') + '</div>';
   }
+  function photoThumb(field) { return photoThumbs(field); }
 
   function histRow(r, showEquip) {
     return '<div class="row"><div class="tdate">' + full(r.date) + '</div><div class="main">' +
@@ -319,7 +327,6 @@
     h += '<div><span class="pill ' + (closed ? 'green' : 'red') + '">' + (closed ? 'FIXED' : 'OPEN') + '</span> <span class="sub">' + esc(x.id) + '</span></div>';
     h += '<h1 class="detail-h" style="margin-top:6px;font-size:18px;font-weight:650">' + esc(x.problem) + '</h1>';
     h += '<div class="sub"><a href="#" data-act="openEquip" data-id="' + esc(x.equip) + '" style="color:var(--red)">' + esc(equipName(x.equip)) + '</a> · reported ' + full(x.reported) + ' by ' + esc(x.by) + '</div>';
-    if (x.photo && thumbUrl(x.photo)) h += '<a href="' + esc(x.photo) + '" target="_blank" rel="noopener"><img class="photo-big" src="' + esc(thumbUrl(x.photo)) + '" alt="Photo"></a>';
     h += '<h2>What we checked</h2>';
     h += x.checked ? '<div class="notes checked">' + linkify(x.checked) + '</div>' : '<div class="sub">Nothing yet.</div>';
     if (closed) {
@@ -331,17 +338,20 @@
       h += '<div class="btn-row" style="margin-top:16px"><button class="btn btn-plain" data-act="check" data-id="' + esc(x.id) + '">+ What we checked</button>' +
         '<button class="btn btn-green" data-act="close" data-id="' + esc(x.id) + '">✓ Fixed it</button></div>';
     }
-    var photos = D.history.filter(function (r) { return r.issue === id && r.photo; });
-    if (photos.length) h += '<h2>Photos</h2><div style="display:flex;gap:8px;flex-wrap:wrap">' + photos.map(function (r) { return photoThumb(r.photo); }).join('') + '</div>';
+    var all = photoLinks(x.photo);
+    D.history.filter(function (r) { return r.issue === id; }).forEach(function (r) {
+      photoLinks(r.photo).forEach(function (l) { if (all.indexOf(l) < 0) all.push(l); });
+    });
+    if (all.length) h += '<h2>Photos <span class="count">' + all.length + '</span></h2>' + photoThumbs(all);
     return h;
   }
 
   // ------------------------------------------------------------ forms (bottom sheet)
   var sheetWrap = $('#sheetWrap'), sheet = $('#sheet');
-  var pendingPhoto = null, pendingFile = null;
+  var pendingPhotos = [], pendingFile = null;
 
   function openSheet(html, onSubmit) {
-    pendingPhoto = null; pendingFile = null;
+    pendingPhotos = []; pendingFile = null;
     sheet.innerHTML = '<form novalidate>' + html + '<div class="err" id="formErr" hidden></div><div class="sheet-actions">' +
       '<button type="button" class="btn btn-plain" data-act="cancel">Cancel</button><button type="submit" class="btn btn-red" id="saveBtn">Save</button></div></form>';
     sheetWrap.hidden = false;
@@ -365,9 +375,16 @@
   }
   function closeSheet() { sheetWrap.hidden = true; sheet.innerHTML = ''; }
 
+  function renderPrevs() {
+    var box = $('#photoPrevs'); if (!box) return;
+    box.innerHTML = pendingPhotos.map(function (d, i) {
+      return '<span class="prev"><img src="' + d + '" alt=""><button type="button" data-act="rmPhoto" data-i="' + i + '" aria-label="Remove photo">×</button></span>';
+    }).join('');
+  }
   function photoField(label) {
-    return '<div class="field"><label>' + (label || 'Photo') + ' <span class="hint">(optional)</span></label><div class="photo-pick">' +
-      '<label class="btn btn-plain" style="margin:0">📷 Add photo<input type="file" accept="image/*" data-photo hidden></label><img id="photoPrev" hidden alt=""></div></div>';
+    return '<div class="field"><label>' + (label || 'Photos') + ' <span class="hint">(optional, up to 8)</span></label><div class="photo-pick">' +
+      '<div id="photoPrevs" class="prevs"></div>' +
+      '<label class="btn btn-plain" style="margin:0">📷 Add photo<input type="file" accept="image/*" multiple data-photo hidden></label></div></div>';
   }
   function equipSelect(selected, allowNone) {
     var eq = D.equipment.filter(inPlant).slice().sort(function (a, b) {
@@ -411,9 +428,12 @@
 
   sheet.addEventListener('change', function (ev) {
     var el = ev.target;
-    if (el.matches('[data-photo]') && el.files[0]) {
-      readPhoto(el.files[0]).then(function (d) { pendingPhoto = d; var p = $('#photoPrev'); p.src = d; p.hidden = false; })
+    if (el.matches('[data-photo]') && el.files.length) {
+      var files = Array.prototype.slice.call(el.files, 0, 8 - pendingPhotos.length);
+      if (el.files.length > files.length) toast('Up to 8 photos.', true);
+      Promise.all(files.map(readPhoto)).then(function (list) { pendingPhotos = pendingPhotos.concat(list); renderPrevs(); })
         .catch(function (e) { toast(e.message, true); });
+      el.value = '';
     }
     if (el.matches('[data-file]') && el.files[0]) {
       var f = el.files[0];
@@ -430,7 +450,7 @@
       '<div class="field"><label>What’s wrong?</label><textarea name="problem" placeholder="Example: water over-batching again, ran to 600 lb"></textarea></div>' +
       photoField(), function (v) {
         if (!v.problem) throw new Error('Say what’s wrong.');
-        return api('reportIssue', { plant: plant, equip: v.equip, problem: v.problem, photo: pendingPhoto });
+        return api('reportIssue', { plant: plant, equip: v.equip, problem: v.problem, photo: pendingPhotos[0], photos: pendingPhotos });
       });
   }
 
@@ -442,7 +462,7 @@
       '<div class="field"><label>Done on</label><input type="date" name="date" value="' + today + '" max="' + today + '"></div>' +
       '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="note" placeholder="Anything worth knowing next time"></div>' +
       photoField(), function (v) {
-        return api('completeTask', { taskId: taskId, date: v.date, note: v.note, photo: pendingPhoto });
+        return api('completeTask', { taskId: taskId, date: v.date, note: v.note, photo: pendingPhotos[0], photos: pendingPhotos });
       });
     $('#saveBtn').textContent = 'Mark done';
     $('#saveBtn').classList.replace('btn-red', 'btn-green');
@@ -490,8 +510,8 @@
       '<div class="field"><label>Who did it? <span class="hint">(blank = you)</span></label><input type="text" name="by" placeholder="Example: Reliance"></div>' +
       '<div class="field"><label>Date</label><input type="date" name="date" value="' + D.today + '" max="' + D.today + '"></div>' +
       photoField(), function (v) {
-        if (!v.text && !pendingPhoto) throw new Error('Type a note or add a photo.');
-        return api('addNote', { plant: plant, equip: equip, type: v.type, text: v.text, by: v.by, date: v.date, photo: pendingPhoto });
+        if (!v.text && !pendingPhotos.length) throw new Error('Type a note or add a photo.');
+        return api('addNote', { plant: plant, equip: equip, type: v.type, text: v.text, by: v.by, date: v.date, photo: pendingPhotos[0], photos: pendingPhotos });
       });
   }
 
@@ -510,7 +530,7 @@
     openSheet('<h3>What did you check?</h3><div class="sub">Even “checked X, it was fine” helps the next person.</div>' +
       '<div class="field"><textarea name="text" placeholder="Example: relay 13K4 LED goes off correctly"></textarea></div>' + photoField(), function (v) {
         if (!v.text) throw new Error('Type what you checked.');
-        return api('addCheck', { issueId: id, text: v.text, photo: pendingPhoto });
+        return api('addCheck', { issueId: id, text: v.text, photo: pendingPhotos[0], photos: pendingPhotos });
       });
   }
 
@@ -521,7 +541,7 @@
       '<div class="field"><label>Did you use a spare part? <span class="hint">(optional)</span></label><input type="text" name="part" placeholder="Example: Phoenix Contact 2961192 relay"></div>' +
       photoField('Photo of the fix'), function (v) {
         if (!v.fix) throw new Error('Say what fixed it.');
-        return api('closeIssue', { issueId: id, cause: v.cause, fix: v.fix, part: v.part, photo: pendingPhoto });
+        return api('closeIssue', { issueId: id, cause: v.cause, fix: v.fix, part: v.part, photo: pendingPhotos[0], photos: pendingPhotos });
       });
     $('#saveBtn').textContent = 'Close out'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
   }
@@ -558,6 +578,67 @@
       });
   }
 
+  // ------------------------------------------------------------ photo viewer (full screen, pinch to zoom)
+  var viewer = null;
+  function bigUrl(link) { return thumbUrl(link).replace('sz=w800', 'sz=w2400'); }
+  function openViewer(links, i) {
+    viewer = { links: links, i: i, s: 1, x: 0, y: 0 };
+    var el = document.createElement('div');
+    el.className = 'viewer'; el.id = 'viewer';
+    el.innerHTML = '<img id="vImg" alt="Photo"><div class="v-top"><span id="vCount"></span><button type="button" data-act="vClose" aria-label="Close">×</button></div>' +
+      (links.length > 1 ? '<button type="button" class="v-nav v-prev" data-act="vPrev" aria-label="Previous">‹</button><button type="button" class="v-nav v-next" data-act="vNext" aria-label="Next">›</button>' : '') +
+      '<div class="v-hint">Pinch or double-tap to zoom</div>';
+    document.body.appendChild(el); document.body.style.overflow = 'hidden';
+    showViewerImg(); bindZoom($('#vImg'));
+    history.pushState({ viewer: 1 }, '');
+  }
+  function showViewerImg() {
+    var v = viewer; v.s = 1; v.x = 0; v.y = 0;
+    var img = $('#vImg'); img.src = bigUrl(v.links[v.i]); applyZoom();
+    $('#vCount').textContent = v.links.length > 1 ? (v.i + 1) + ' of ' + v.links.length : '';
+  }
+  function applyZoom() { var v = viewer; if (v) $('#vImg').style.transform = 'translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.s + ')'; }
+  function closeViewer(fromBack) {
+    var el = $('#viewer'); if (!el) return;
+    el.remove(); document.body.style.overflow = ''; viewer = null;
+    if (!fromBack) history.back();
+  }
+  window.addEventListener('popstate', function () { if (viewer) closeViewer(true); });
+  function bindZoom(img) {
+    var pts = {}, start = null, lastTap = 0;
+    function list() { return Object.keys(pts).map(function (k) { return pts[k]; }); }
+    function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+    img.addEventListener('pointerdown', function (e) {
+      img.setPointerCapture(e.pointerId); pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var p = list(), v = viewer;
+      start = { s: v.s, x: v.x, y: v.y, p: p.map(function (q) { return { x: q.x, y: q.y }; }), d: p.length > 1 ? dist(p[0], p[1]) : 0 };
+      var now = Date.now();
+      if (p.length === 1 && now - lastTap < 300) { v.s = v.s > 1 ? 1 : 2.5; v.x = 0; v.y = 0; applyZoom(); start = null; }
+      lastTap = now;
+    });
+    img.addEventListener('pointermove', function (e) {
+      if (!pts[e.pointerId] || !start) return;
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var p = list(), v = viewer;
+      if (p.length > 1 && start.d) {
+        v.s = Math.min(6, Math.max(1, start.s * dist(p[0], p[1]) / start.d));
+      } else if (p.length === 1 && v.s > 1) {
+        v.x = start.x + (p[0].x - start.p[0].x); v.y = start.y + (p[0].y - start.p[0].y);
+      }
+      if (v.s === 1) { v.x = 0; v.y = 0; }
+      applyZoom();
+    });
+    function up(e) {
+      var v = viewer; if (!v) return;
+      var moved = start && start.p.length === 1 && pts[e.pointerId] ? pts[e.pointerId].x - start.p[0].x : 0;
+      delete pts[e.pointerId];
+      // swipe left/right to change photo when not zoomed
+      if (v.s === 1 && v.links.length > 1 && Math.abs(moved) > 60) { v.i = (v.i + (moved < 0 ? 1 : -1) + v.links.length) % v.links.length; showViewerImg(); }
+      var p = list(); start = p.length ? { s: v.s, x: v.x, y: v.y, p: p, d: p.length > 1 ? dist(p[0], p[1]) : 0 } : null;
+    }
+    img.addEventListener('pointerup', up); img.addEventListener('pointercancel', up);
+  }
+
   // ------------------------------------------------------------ events
   function go(kind, id) { stack.push({ kind: kind, id: id }); render(); window.scrollTo(0, 0); }
 
@@ -570,6 +651,11 @@
     if (el.tagName === 'A' && a) ev.preventDefault();
     switch (a) {
       case 'cancel': closeSheet(); break;
+      case 'viewPhoto': openViewer(el.dataset.gallery.split(' '), +el.dataset.i); break;
+      case 'vClose': closeViewer(); break;
+      case 'vPrev': viewer.i = (viewer.i - 1 + viewer.links.length) % viewer.links.length; showViewerImg(); break;
+      case 'vNext': viewer.i = (viewer.i + 1) % viewer.links.length; showViewerImg(); break;
+      case 'rmPhoto': pendingPhotos.splice(+el.dataset.i, 1); renderPrevs(); break;
       case 'back': stack.pop(); render(); break;
       case 'toggleLater': showLater = !showLater; render(); break;
       case 'openEquip': if (equipById(id)) go('equip', id); break;

@@ -25,7 +25,17 @@
   <div class="plant-toggle" id="plantToggle" hidden></div>
 </header>
 
-<main id="view" aria-live="polite"><div class="loading">Loading…</div></main>
+<main id="view" aria-live="polite"></main>
+
+<div id="splash" class="splash" aria-label="Loading">
+  <img src="icons/truck.png" alt="Monarch Concrete Products" class="splash-truck">
+  <svg class="splash-gear" viewBox="-50 -50 100 100" aria-hidden="true">
+    <circle r="34" fill="none" stroke="#C8102E" stroke-width="13" stroke-dasharray="9.3 8.5"/>
+    <circle r="27" fill="none" stroke="#C8102E" stroke-width="14"/>
+    <circle r="7" fill="#C8102E"/>
+  </svg>
+  <div class="splash-text">Loading…</div>
+</div>
 
 <nav class="tabs" id="tabs">
   <button data-tab="todo" class="on"><span class="ti">&#x2713;</span>To do<b class="badge" id="badgeTodo"></b></button>

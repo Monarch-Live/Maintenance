@@ -106,7 +106,7 @@
 
   function load(quiet) {
     var btn = $('#refreshBtn'); btn.classList.add('spin');
-    return api('load').then(function () { D.offline = false; render(); })
+    return api('load').then(function () { D.offline = false; render(); setTimeout(maybeAskPhone, 450); })
       .catch(function (e) {
         if (e.code === 'BADTOKEN' && QRMODE) return showMessage('Sticker not recognized', 'This hoist sticker isn\u2019t on Monarch\u2019s list any more. Please let Monarch know, or use the hoist link Monarch gave you.');
         if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return askForLink('Link not recognized', 'This app tried the code <b>' + esc(TOKEN) + '</b>, which isn\u2019t on the list.'); }
@@ -142,8 +142,14 @@
   function openIssuesHere() { return D.issues.filter(function (x) { return inPlant(x) && x.status !== 'Closed'; }); }
 
   // ------------------------------------------------------------ rendering
+  // Truck + spinning gear while the app first loads (Mark 11/28); fades out once there's something to show.
+  function hideSplash() {
+    var sp = document.getElementById('splash'); if (!sp || sp.classList.contains('out')) return;
+    sp.classList.add('out'); setTimeout(function () { sp.remove(); }, 400);
+  }
   function render() {
     if (!D) return;
+    hideSplash();
     renderPlantToggle();
     var overdue = tasksHere().filter(function (t) { return taskState(t).n < 0; }).length;
     $('#badgeTodo').textContent = overdue || '';
@@ -176,6 +182,7 @@
 
   // Lets a person paste their link (or just the code) when the app doesn't have a working one.
   function askForLink(title, body) {
+    hideSplash();
     view.innerHTML = '<div class="notice"><h3 style="margin-top:0">' + esc(title) + '</h3><p>' + body + '</p>' +
       '<div class="field"><label for="linkBox">Paste your personal link</label><input type="text" id="linkBox" autocomplete="off" placeholder="https://\u2026?u=abcd2345"></div>' +
       '<button class="btn btn-red btn-block" id="linkSave">Open</button></div>';
@@ -189,6 +196,7 @@
   }
 
   function showMessage(title, body) {
+    hideSplash();
     view.innerHTML = '<div class="notice"><h3 style="margin-top:0">' + esc(title) + '</h3><p>' + body + '</p></div>';
   }
 
@@ -443,6 +451,24 @@
         store('monarch_tech', v.by);
         return api('addNote', { equip: equip, by: v.by, date: v.date, text: v.text, parts: v.parts, photo: pendingPhotos[0], photos: pendingPhotos });
       });
+  }
+
+  // First open: ask for a cell number and consent to texts (Mark 11/28). "Not now" asks again next time the app opens.
+  var phoneAsked = false;
+  function maybeAskPhone() {
+    if (phoneAsked || QRMODE || !D || !D.user.askPhone || D.user.contractor || !sheetWrap.hidden) return;
+    phoneAsked = true;
+    openSheet('<h3>Your cell phone number</h3>' +
+      '<div class="sub" style="margin-bottom:10px">Monarch Maintenance sends occasional text reminders about maintenance tasks and problems at your plant.</div>' +
+      '<div class="field"><label>Cell number</label><input type="tel" name="phone" inputmode="tel" autocomplete="tel" placeholder="717-555-1234"></div>' +
+      '<label class="consent"><input type="checkbox" id="consentBox"> <span>I agree to get maintenance reminder texts from Monarch Concrete Products at this number. ' +
+      'How often varies. Message and data rates may apply. Reply STOP to stop or HELP for help.</span></label>',
+      function (v) {
+        if (!v.phone) throw new Error('Type your cell number.');
+        if (!$('#consentBox').checked) throw new Error('Check the box to agree to texts.');
+        return api('savePhone', { phone: v.phone, consent: true });
+      });
+    var cancel = sheet.querySelector('[data-act=cancel]'); if (cancel) cancel.textContent = 'Not now';
   }
 
   function issueRow(x) {

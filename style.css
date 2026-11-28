@@ -154,3 +154,12 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 .hmap-key { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin: 8px 4px 0; }
 .hmap-key i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .hmap-key i.hk-empty { background: #fff; border: 1px dashed #B9B2A8; }
+.splash { position: fixed; inset: 0; z-index: 50; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px; transition: opacity .35s ease; }
+.splash.out { opacity: 0; pointer-events: none; }
+.splash-truck { width: min(78vw, 420px); height: auto; }
+.splash-gear { width: 56px; height: 56px; animation: gearspin 1.6s linear infinite; }
+.splash-text { color: var(--muted); font-weight: 600; letter-spacing: .04em; }
+@keyframes gearspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .splash-gear { animation-duration: 6s; } }
+.consent { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; color: var(--ink); margin: 6px 0 4px; }
+.consent input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: var(--red); }

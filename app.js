@@ -149,6 +149,17 @@
     var wait = Math.max(0, 2500 - performance.now()); // Mark 11/28: show it at least 2.5 seconds
     setTimeout(function () { sp.classList.add('out'); setTimeout(function () { sp.remove(); }, 400); }, wait);
   }
+  // Same truck + gear while something saves (Mark 11/28: saving a problem with photos takes a few seconds).
+  function showBusy(text) {
+    if (document.getElementById('busy')) return;
+    var el = document.createElement('div');
+    el.id = 'busy'; el.className = 'splash busy';
+    el.innerHTML = '<img src="icons/truck.png" alt="" class="splash-truck"><svg class="splash-gear" viewBox="-50 -50 100 100" aria-hidden="true">' +
+      '<circle r="34" fill="none" stroke="#C8102E" stroke-width="13" stroke-dasharray="9.3 8.5"/><circle r="27" fill="none" stroke="#C8102E" stroke-width="14"/>' +
+      '<circle r="7" fill="#C8102E"/></svg><div class="splash-text">' + esc(text || 'Saving…') + '</div>';
+    document.body.appendChild(el);
+  }
+  function hideBusy() { var el = document.getElementById('busy'); if (el) el.remove(); }
   function render() {
     if (!D) return;
     hideSplash();
@@ -541,9 +552,12 @@
       Array.prototype.forEach.call(form.elements, function (el) { if (el.name) vals[el.name] = el.value.trim(); });
       var btn = $('#saveBtn'); btn.disabled = true; btn.textContent = 'Saving…';
       $('#formErr').hidden = true;
+      var busyTimer = setTimeout(function () { showBusy(pendingPhotos.length ? 'Saving photos…' : 'Saving…'); }, 250);
       Promise.resolve().then(function () { return onSubmit(vals); }).then(function (res) {
+        clearTimeout(busyTimer); hideBusy();
         closeSheet(); if (res && res.message) toast(res.message);
       }).catch(function (e) {
+        clearTimeout(busyTimer); hideBusy();
         btn.disabled = false; btn.textContent = 'Save';
         var er = $('#formErr'); er.hidden = false;
         er.textContent = /Failed to fetch|NetworkError|Load failed/.test(e.message) ? 'No connection. Try again when you have signal.' : e.message;

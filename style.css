@@ -129,3 +129,22 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 .offline { background: var(--amber-soft); color: var(--amber); border-radius: 10px; padding: 8px 12px; font-size: 14px; font-weight: 600; margin-bottom: 10px; }
 
 @media (min-width: 700px) { .logo { height: 28px; } }
+
+/* ---------- photos */
+.thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.thumb-btn { padding: 0; border: 0; background: none; border-radius: 8px; }
+.thumb-btn .thumb { margin-top: 0; }
+.prevs { display: flex; flex-wrap: wrap; gap: 8px; }
+.prevs:empty { display: none; }
+.photo-pick { flex-wrap: wrap; }
+.prev { position: relative; }
+.prev img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; display: block; }
+.prev button { position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--ink); color: #fff; font-size: 18px; line-height: 28px; padding: 0; }
+.viewer { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }
+.viewer img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; user-select: none; -webkit-user-drag: none; touch-action: none; }
+.v-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px 18px; color: #fff; font-weight: 600;
+  background: linear-gradient(rgba(0,0,0,.6), transparent); }
+.v-top button { width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; font-size: 30px; line-height: 1; }
+.v-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 64px; border: 0; background: rgba(255,255,255,.12); color: #fff; font-size: 34px; border-radius: 10px; }
+.v-prev { left: 8px; } .v-next { right: 8px; }
+.v-hint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 14px); left: 0; right: 0; text-align: center; color: rgba(255,255,255,.6); font-size: 13px; pointer-events: none; }

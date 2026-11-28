@@ -8,6 +8,10 @@
   if (qs.get('api') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) API = qs.get('api'); // local testing only
   var TOKEN = qs.get('u') || store('monarch_u') || '';
   if (qs.get('u')) store('monarch_u', qs.get('u'));
+  // ?q=CODE comes from a hoist sticker. With a personal link saved, it just opens that hoist.
+  // Without one (e.g. the Reliance tech's phone), the app shows only that hoist and lets them log service.
+  var QR = String(qs.get('q') || '').trim().toUpperCase();
+  var QRMODE = !!(QR && !TOKEN);
 
   var D = null;                 // data from the sheet
   var plant = store('monarch_plant') || '';
@@ -73,9 +77,9 @@
     if (!API) return Promise.reject(new Error('The app is not connected to the Google Sheet yet.'));
     var req;
     if (action === 'load') {
-      req = fetch(API + (API.indexOf('?') < 0 ? '?' : '&') + 'action=load&u=' + encodeURIComponent(TOKEN), { redirect: 'follow' });
+      req = fetch(API + (API.indexOf('?') < 0 ? '?' : '&') + 'action=load&' + (QRMODE ? 'q=' + encodeURIComponent(QR) : 'u=' + encodeURIComponent(TOKEN)), { redirect: 'follow' });
     } else {
-      var body = Object.assign({ action: action, u: TOKEN }, payload || {});
+      var body = Object.assign(QRMODE ? { action: action, q: QR } : { action: action, u: TOKEN }, payload || {});
       // text/plain avoids a CORS preflight, which Apps Script cannot answer
       req = fetch(API, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
     }
@@ -88,6 +92,13 @@
 
   function setData(d) {
     D = d;
+    if (QR && !QRMODE) { // scanned a sticker with a personal link saved: jump to that hoist
+      var hit = d.equipment.find(function (e) { return e.qr === QR; });
+      QR = '';
+      if (hit) { plant = hit.plant; tab = 'equipment'; stack = [{ kind: 'equip', id: hit.id }]; }
+      else setTimeout(function () { toast('That hoist sticker isn\u2019t on your plant list.', true); }, 300);
+    }
+    if (QRMODE) { if (!plant || D.user.plants.indexOf(plant) < 0) plant = D.user.plants[0]; render(); return; } // don't keep a sticker visit as this phone's data
     try { localStorage.setItem('monarch_data', JSON.stringify(d)); } catch (e) { /* storage full: fine */ }
     if (!plant || D.user.plants.indexOf(plant) < 0) plant = D.user.plants[0];
     render();
@@ -97,6 +108,7 @@
     var btn = $('#refreshBtn'); btn.classList.add('spin');
     return api('load').then(function () { D.offline = false; render(); })
       .catch(function (e) {
+        if (e.code === 'BADTOKEN' && QRMODE) return showMessage('Sticker not recognized', 'This hoist sticker isn\u2019t on Monarch\u2019s list any more. Please let Monarch know, or use the hoist link Monarch gave you.');
         if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return askForLink('Link not recognized', 'This app tried the code <b>' + esc(TOKEN) + '</b>, which isn\u2019t on the list.'); }
         if (D) { D.offline = true; render(); if (!quiet) toast('Could not reach the server. Showing saved data.', true); }
         else showMessage('Can’t connect', esc(e.message) + '<br><br>Check your signal and tap ↻ to try again.');
@@ -139,7 +151,10 @@
     document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
-    if (top && top.kind === 'equip') html += equipPage(top.id);
+    $('#tabs').hidden = !!D.user.contractor;
+    document.body.classList.toggle('contractor', !!D.user.contractor);
+    if (D.user.contractor && !top) html += D.user.qrEquip ? equipPage(D.user.qrEquip) : hoistsPage();
+    else if (top && top.kind === 'equip') html += equipPage(top.id);
     else if (top && top.kind === 'issue') html += issuePage(top.id);
     else if (top && top.kind === 'hoists') html += hoistsPage();
     else if (tab === 'todo') html += todoPage();
@@ -322,12 +337,14 @@
     var all = D.equipment.filter(function (e) { return inPlant(e) && e.type === 'Hoist'; });
     var hoists = all.filter(isHoist).sort(byLabel), general = all.filter(function (e) { return !isHoist(e); });
     var hm = hoistMap(hoists);
-    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Hoists · ' + PLANTS[plant] + '</h1>';
-    h += hm.svg + '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>OK</span><span><i style="background:#D98A00"></i>Due soon</span>' +
-      '<span><i style="background:#C8102E"></i>Overdue or open problem</span><span><i class="hk-empty"></i>Empty spot</span></div>';
+    var h = (D.user.contractor ? '' : '<button class="back" data-act="back">‹ Back</button>') + '<h1 class="detail-h">Hoists · ' + PLANTS[plant] + '</h1>';
+    if (D.user.contractor) h += '<div class="sub">Tap a hoist to see its history and log service. Tip: the sticker on each hoist opens its page directly.</div>';
+    h += hm.svg + (D.user.contractor ? '' : '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>OK</span><span><i style="background:#D98A00"></i>Due soon</span>' +
+      '<span><i style="background:#C8102E"></i>Overdue or open problem</span><span><i class="hk-empty"></i>Empty spot</span></div>');
     if (hm.off.length) h += '<div class="sub" style="margin-top:6px">Not on the map (position not set or not a known spot): ' + hm.off.map(function (e) { return esc(hoistId(e)); }).join(', ') + '. Open it and tap “Hoist moved?” to set its spot.</div>';
-    if (general.length) h += '<div class="group-h">All hoists</div><div class="card">' + general.map(equipRow).join('') + '</div>';
+    if (general.length && !D.user.contractor) h += '<div class="group-h">All hoists</div><div class="card">' + general.map(equipRow).join('') + '</div>';
     h += '<div class="group-h">Each hoist</div><div class="card">' + hoists.map(equipRow).join('') + '</div>';
+    if (D.user.owner) h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="labels">🖨 Print hoist QR stickers</button></div>';
     return h;
   }
 
@@ -365,8 +382,9 @@
   function equipPage(id) {
     var e = equipById(id);
     if (!e) { stack.pop(); return tab === 'equipment' ? equipmentPage() : todoPage(); }
-    var h = '<button class="back" data-act="back">‹ Back</button>';
+    var h = D.user.qrEquip ? '' : '<button class="back" data-act="back">‹ Back</button>';
     h += '<h1 class="detail-h">' + esc(label(e)) + '</h1><div class="sub">' + PLANTS[e.plant] + ' · ' + esc(e.type || '') + '</div>';
+    if (D.user.contractor) return h + contractorEquip(e);
     var facts = [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial]].filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
     if (e.notes) h += '<div class="notes clamp" data-act="unclamp">' + linkify(e.notes) + '</div>';
@@ -395,6 +413,38 @@
   }
 
   // ---- Problems
+  // What Reliance sees on a hoist: details, a big "Log service" button, documents and history. Nothing they can change.
+  function contractorEquip(e) {
+    var h = '';
+    var facts = [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial]].filter(function (f) { return f[1]; });
+    if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
+    h += '<button class="btn btn-red btn-block big-report" style="margin-top:14px" data-act="service" data-equip="' + esc(e.id) + '">+ Log service on this hoist</button>';
+    var docs = D.docs.filter(function (d) { return d.equip === e.id; });
+    if (docs.length) h += '<h2>Documents</h2><div class="card">' + docs.map(function (d) {
+      return '<a class="row" style="text-decoration:none;color:inherit" href="' + esc(d.link) + '" target="_blank" rel="noopener"><span class="main"><div class="title">' +
+        esc(d.title) + '</div></span><span class="chev">↗</span></a>';
+    }).join('') + '</div>';
+    var hist = D.history.filter(function (r) { return r.equip === e.id; }).slice().reverse();
+    h += '<h2>Service history <span class="count">' + hist.length + '</span></h2>';
+    h += hist.length ? '<div class="card timeline">' + hist.slice(0, 100).map(function (r) { return histRow(r, false); }).join('') + '</div>' : '<div class="sub">Nothing logged yet.</div>';
+    h += '<div class="sub" style="margin-top:18px">Monarch Concrete Products · hoist records</div>';
+    return h;
+  }
+  function formService(equip) {
+    var who = store('monarch_tech') || '';
+    openSheet('<h3>Log service</h3><div class="sub">' + esc(equipName(equip)) + ' · ' + PLANTS[equipById(equip).plant] + '</div>' +
+      '<div class="field"><label>Your name</label><input type="text" name="by" value="' + esc(who) + '" autocomplete="name"></div>' +
+      '<div class="field"><label>Date</label><input type="date" name="date" value="' + D.today + '" max="' + D.today + '"></div>' +
+      '<div class="field"><label>What was done?</label><textarea name="text" placeholder="Example: Annual inspection, adjusted brake, all OK"></textarea></div>' +
+      '<div class="field"><label>Parts replaced <span class="hint">(optional)</span></label><input type="text" name="parts" placeholder="Example: pendant, wire rope"></div>' +
+      photoField(), function (v) {
+        if (!v.by) throw new Error('Type your name.');
+        if (!v.text) throw new Error('Say what was done.');
+        store('monarch_tech', v.by);
+        return api('addNote', { equip: equip, by: v.by, date: v.date, text: v.text, parts: v.parts, photo: pendingPhotos[0], photos: pendingPhotos });
+      });
+  }
+
   function issueRow(x) {
     var closed = x.status === 'Closed';
     var age = isYmd(x.reported) ? days(x.reported, D.today) : 0;
@@ -784,6 +834,8 @@
       case 'report': formReport(eq); break;
       case 'addTask': formAddTask(eq); break;
       case 'note': formNote(eq); break;
+      case 'service': formService(eq); break;
+      case 'labels': location.href = 'labels.html?plant=' + plant; break;
       case 'addDoc': formDoc(eq); break;
       case 'move': formMove(eq); break;
       case 'editEquip': formEquip(eq); break;
@@ -811,7 +863,9 @@
 
   // ------------------------------------------------------------ start
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
-  if (!TOKEN) {
+  if (QRMODE && API) {
+    load(true);
+  } else if (!TOKEN) {
     askForLink('Welcome', 'Paste your personal link from Mark (it ends in <b>?u=</b> and a code). You only need to do this once.');
   } else if (!API) {
     showMessage('Almost ready', 'The app is not connected to the Google Sheet yet.');

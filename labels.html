@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoist QR Stickers</title>
+<script src="qrcode.js"></script>
+<style>
+  :root { --red: #C8102E; --ink: #1E1E1E; --muted: #6B6259; --line: #E4DDD3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: #F5F1EC; }
+  .bar { padding: 16px; max-width: 900px; margin: 0 auto; }
+  .bar h1 { font-size: 22px; margin: 0 0 6px; }
+  .bar p { color: var(--muted); margin: 6px 0; line-height: 1.4; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+  .ctl label { font-weight: 600; }
+  select, button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #CFC6BA; background: #fff; }
+  button.go { background: var(--red); color: #fff; border-color: var(--red); font-weight: 700; }
+  .picks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 4px; }
+  .picks label { font-weight: 500; white-space: nowrap; }
+  .sheet-list { display: flex; flex-wrap: wrap; gap: 16px; padding: 0 16px 40px; justify-content: center; }
+  .label { background: #fff; border: 1px dashed #B9B2A8; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; }
+  .label .hid { font-weight: 900; line-height: 1; letter-spacing: .02em; }
+  .label .cap { font-weight: 700; color: #333; }
+  .label .qr svg { display: block; width: 100%; height: 100%; }
+  .label .foot { color: #333; line-height: 1.25; }
+  .label .code { font-family: ui-monospace, Menlo, Consolas, monospace; color: #555; }
+  .msg { padding: 40px 16px; text-align: center; color: var(--muted); }
+  @media print {
+    body { background: #fff; }
+    .bar { display: none; }
+    .sheet-list { display: block; padding: 0; }
+    .label { border: 0; page-break-after: always; break-after: page; margin: 0 auto; }
+  }
+</style>
+<style id="sizeCss"></style>
+</head>
+<body>
+<div class="bar">
+  <h1>Hoist QR stickers</h1>
+  <p>Each sticker opens that hoist's page when scanned. Stick each one on the hoist whose tag matches the big number, then scan it once to check the app opens the same hoist.</p>
+  <p>The sticker doesn't show a position, because hoists move. If one ends up on the wrong hoist, swap the codes in the Sheet (Equipment tab, "QR code" column). There's no need to reprint.</p>
+  <div class="ctl">
+    <label>Plant <select id="plant"></select></label>
+    <label>Sticker size <select id="size">
+      <option value="6x10half">6 × 10 label, 2 per label (cut to 6 × 5)</option>
+      <option value="6x10">6 × 10 label, 1 per label</option>
+      <option value="4x6">4 × 6 label</option>
+      <option value="letter">Letter paper, one per page</option>
+    </select></label>
+    <button class="go" id="printBtn">🖨 Print</button>
+  </div>
+  <div><button id="all">Select all</button> <button id="none">Clear</button></div>
+  <div class="picks" id="picks"></div>
+</div>
+<div class="sheet-list" id="labels"></div>
+<script>
+(function () {
+  'use strict';
+  var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
+  var SIZES = { // inches: page w/h, qr, number font, cap font, footer font
+    '4x6': { w: 4, h: 6, qr: 3.2, hid: 0.9, cap: 0.3, foot: 0.16 },
+    '6x10half': { w: 6, h: 5, page: [6, 10], per: 2, qr: 2.8, hid: 0.6, cap: 0.25, foot: 0.15, pad: 0.2 },
+    '6x10': { w: 6, h: 10, qr: 5, hid: 1.5, cap: 0.45, foot: 0.24 },
+    'letter': { w: 8.5, h: 11, qr: 5.5, hid: 1.6, cap: 0.5, foot: 0.25 }
+  };
+  var D = null;
+  try { D = JSON.parse(localStorage.getItem('monarch_data') || 'null'); } catch (e) { D = null; }
+  var box = document.getElementById('labels');
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  if (!D || !D.user || !D.user.owner) { box.innerHTML = '<div class="msg">Open this from the Maintenance app on an owner\'s phone or computer (Equipment › Hoist map & list › Print hoist QR stickers).</div>'; return; }
+  var hoists = D.equipment.filter(function (e) { return e.type === 'Hoist' && !/\(all\)/.test(e.name) && e.qr; });
+  if (!hoists.length) { box.innerHTML = '<div class="msg">No hoist codes yet. In the Sheet, run Monarch › First-time setup once (Code.gs 1.7 or newer), then refresh the app and try again.</div>'; return; }
+  var base = location.href.replace(/[?#].*$/, '').replace(/labels\.html$/, '');
+  var qs = new URLSearchParams(location.search);
+  var plantSel = document.getElementById('plant'), sizeSel = document.getElementById('size');
+  D.user.plants.forEach(function (p) { var o = document.createElement('option'); o.value = p; o.textContent = PLANTS[p]; plantSel.appendChild(o); });
+  if (qs.get('plant') && D.user.plants.indexOf(qs.get('plant')) >= 0) plantSel.value = qs.get('plant');
+  try { if (localStorage.getItem('monarch_label_size')) sizeSel.value = localStorage.getItem('monarch_label_size'); } catch (e) {}
+
+  function hid(e) { return (String(e.name).match(/\bH-\w+/) || [e.id.replace(/^\w+-/, '')])[0]; }
+  function cap(e) {
+    var m = String(e.name).match(/\(([^)]*)\)/), t = m ? m[1] : '';
+    var d = t.match(/derated to (\d+(?:\.\d+)?)/i) || t.match(/(\d+(?:\.\d+)?)\s*(?:t\b|ton)/i);
+    return d ? d[1] + ' TON' : '';
+  }
+  function num(e) { return +(hid(e).match(/\d+/) || [0])[0]; }
+  function list() { return hoists.filter(function (e) { return e.plant === plantSel.value; }).sort(function (a, b) { return num(a) - num(b) || hid(a).localeCompare(hid(b)); }); }
+  function picks() {
+    document.getElementById('picks').innerHTML = list().map(function (e) {
+      return '<label><input type="checkbox" checked data-id="' + esc(e.id) + '"> ' + esc(hid(e)) + '</label>';
+    }).join('');
+  }
+  function qrSvg(text) {
+    var q = qrcode(0, 'M'); q.addData(text); q.make();
+    return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  }
+  function draw() {
+    var z = SIZES[sizeSel.value];
+    document.getElementById('sizeCss').textContent =
+      '@page { size: ' + (z.page ? z.page[0] + 'in ' + z.page[1] : z.w + 'in ' + z.h) + 'in; margin: 0; }' +
+      (z.per ? '@media print { .label { page-break-after: auto; break-after: auto; } .label:nth-child(' + z.per + 'n) { page-break-after: always; break-after: page; } .label:nth-child(odd) { border-bottom: 1px dashed #999; } }' : '') +
+      '.label { width: ' + z.w + 'in; height: ' + z.h + 'in; padding: ' + (z.pad || 0.3) + 'in; gap: ' + (z.h * 0.025) + 'in; }' +
+      '.label .qr { width: ' + z.qr + 'in; height: ' + z.qr + 'in; }' +
+      '.label .hid { font-size: ' + z.hid + 'in; } .label .cap { font-size: ' + z.cap + 'in; }' +
+      '.label .foot { font-size: ' + z.foot + 'in; } .label .code { font-size: ' + (z.foot * 0.8) + 'in; }' +
+      '@media screen { .label { zoom: ' + (z.w <= 4 || z.per ? 0.75 : 0.5) + '; } }';
+    var on = {};
+    Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { if (c.checked) on[c.dataset.id] = 1; });
+    var L = list().filter(function (e) { return on[e.id]; });
+    box.innerHTML = L.length ? L.map(function (e) {
+      return '<div class="label"><div class="hid">' + esc(hid(e)) + '</div>' + (cap(e) ? '<div class="cap">' + esc(cap(e)) + '</div>' : '') +
+        '<div class="qr">' + qrSvg(base + '?q=' + e.qr) + '</div>' +
+        '<div class="foot">Monarch Concrete Products<br>Scan for hoist history and to log service</div><div class="code">' + esc(e.qr) + '</div></div>';
+    }).join('') : '<div class="msg">No hoists picked.</div>';
+  }
+  plantSel.onchange = function () { picks(); draw(); };
+  sizeSel.onchange = function () { try { localStorage.setItem('monarch_label_size', sizeSel.value); } catch (e) {} draw(); };
+  document.getElementById('picks').onchange = draw;
+  document.getElementById('all').onclick = function () { Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { c.checked = true; }); draw(); };
+  document.getElementById('none').onclick = function () { Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { c.checked = false; }); draw(); };
+  document.getElementById('printBtn').onclick = function () { window.print(); };
+  picks(); draw();
+})();
+</script>
+</body>
+</html>

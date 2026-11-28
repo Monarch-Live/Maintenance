@@ -105,7 +105,26 @@
   }
 
   function equipById(id) { return D.equipment.find(function (e) { return e.id === id; }); }
-  function equipName(id) { var e = equipById(id); return e ? e.name : (id ? id : 'Whole plant'); }
+  function equipName(id) { var e = equipById(id); return e ? label(e) : (id ? id : 'Whole plant'); }
+  // Hoists move, so they're shown by where they are now: "Rail #2 — Position 3 · H-8 · 5 T".
+  function isHoist(e) { return e.type === 'Hoist' && !/\(all\)/.test(e.name); }
+  function hoistCap(e) {
+    var m = String(e.name).match(/\(([^)]*)\)/), t = m ? m[1] : '';
+    var d = t.match(/derated to (\d+(?:\.\d+)?)/i) || t.match(/(\d+(?:\.\d+)?)\s*(?:t\b|ton)/i);
+    return d ? d[1] + ' T' : '';
+  }
+  function label(e) {
+    if (!isHoist(e)) return e.name;
+    var hid = (String(e.name).match(/\bH-\w+/) || [e.id.replace(/^\w+-/, '')])[0];
+    var where = e.location || e.position || 'No position';
+    return [where, hid, hoistCap(e)].filter(Boolean).join(' · ');
+  }
+  function sortKey(e) {
+    if (!isHoist(e)) return (/\(all\)/.test(e.name) ? '0' : '1') + e.name;
+    var pos = String(e.position || 'ZZ');
+    return '1' + (/^BR/i.test(pos) ? 'Y' : 'X') + pos; // rails first, then bridges
+  }
+  function byLabel(a, b) { return sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true }); }
   function inPlant(x) { return x.plant === plant; }
   function tasksHere() { return D.tasks.filter(inPlant); }
   function openIssuesHere() { return D.issues.filter(function (x) { return inPlant(x) && x.status !== 'Closed'; }); }
@@ -224,8 +243,7 @@
       var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
     }).forEach(function (g) {
       var list = groups[g].sort(function (a, b) {
-        if (g === 'Hoist') { if (/\(all\)/.test(a.name)) return -1; if (/\(all\)/.test(b.name)) return 1; }
-        return a.name.localeCompare(b.name, undefined, { numeric: true });
+        return byLabel(a, b);
       });
       h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + list.map(equipRow).join('') + '</div>';
     });
@@ -235,9 +253,9 @@
 
   function equipRow(e) {
     var st = equipStatus(e.id);
-    var meta = [e.position, e.location, e.model].filter(Boolean).join(' · ');
+    var meta = (isHoist(e) ? [e.position, e.model] : [e.position, e.location, e.model]).filter(Boolean).join(' · ');
     return '<button class="row" data-act="openEquip" data-id="' + esc(e.id) + '"><span class="dot ' + st + '"></span><span class="main">' +
-      '<div class="title">' + esc(e.name) + '</div>' + (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') + '</span><span class="chev">›</span></button>';
+      '<div class="title">' + esc(label(e)) + '</div>' + (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') + '</span><span class="chev">›</span></button>';
   }
 
   function thumbUrl(link) {
@@ -268,7 +286,7 @@
     var e = equipById(id);
     if (!e) { stack.pop(); return tab === 'equipment' ? equipmentPage() : todoPage(); }
     var h = '<button class="back" data-act="back">‹ Back</button>';
-    h += '<h1 class="detail-h">' + esc(e.name) + '</h1><div class="sub">' + PLANTS[e.plant] + ' · ' + esc(e.type || '') + '</div>';
+    h += '<h1 class="detail-h">' + esc(label(e)) + '</h1><div class="sub">' + PLANTS[e.plant] + ' · ' + esc(e.type || '') + '</div>';
     var facts = [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial]].filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
     if (e.notes) h += '<div class="notes clamp" data-act="unclamp">' + linkify(e.notes) + '</div>';
@@ -276,7 +294,7 @@
       '<button class="btn btn-plain" data-act="note" data-equip="' + esc(e.id) + '">+ Note / photo</button></div>';
     h += '<div class="btn-row" style="margin-top:8px"><button class="btn btn-plain" data-act="addTask" data-equip="' + esc(e.id) + '">+ Recurring task</button>' +
       '<button class="btn btn-plain" data-act="addDoc" data-equip="' + esc(e.id) + '">+ Document</button></div>';
-    if (e.type === 'Hoist' && !/\(all\)/.test(e.name)) h += '<button class="link" data-act="move" data-equip="' + esc(e.id) + '">Hoist moved? Change position ›</button>';
+    if (isHoist(e)) h += '<button class="link" data-act="move" data-equip="' + esc(e.id) + '">Hoist moved? Change position ›</button>';
     if (D.user.owner) h += '<button class="link" data-act="editEquip" data-equip="' + esc(e.id) + '">Edit details ›</button>';
 
     var iss = D.issues.filter(function (x) { return x.equip === id; });
@@ -388,14 +406,14 @@
   }
   function equipSelect(selected, allowNone) {
     var eq = D.equipment.filter(inPlant).slice().sort(function (a, b) {
-      return (a.type || '').localeCompare(b.type || '') || a.name.localeCompare(b.name, undefined, { numeric: true });
+      return (a.type || '').localeCompare(b.type || '') || byLabel(a, b);
     });
     var groups = {};
     eq.forEach(function (e) { (groups[e.type || 'Other'] = groups[e.type || 'Other'] || []).push(e); });
     var h = '<select name="equip">' + (allowNone ? '<option value="">Whole plant / not one machine</option>' : '<option value="">Pick one…</option>');
     Object.keys(groups).forEach(function (g) {
       h += '<optgroup label="' + esc(g) + '">' + groups[g].map(function (e) {
-        return '<option value="' + esc(e.id) + '"' + (e.id === selected ? ' selected' : '') + '>' + esc(e.name) + '</option>';
+        return '<option value="' + esc(e.id) + '"' + (e.id === selected ? ' selected' : '') + '>' + esc(label(e)) + '</option>';
       }).join('') + '</optgroup>';
     });
     return h + '</select>';
@@ -554,7 +572,7 @@
 
   function formMove(id) {
     var e = equipById(id);
-    openSheet('<h3>Move ' + esc(e.name) + '</h3><div class="sub">Now at: ' + esc(e.position || 'not set') + (e.location ? ' (' + esc(e.location) + ')' : '') + '</div>' +
+    openSheet('<h3>Move ' + esc((String(e.name).match(/\bH-\w+/) || [e.name])[0]) + '</h3><div class="sub">Now at: ' + esc(e.position || 'not set') + (e.location ? ' (' + esc(e.location) + ')' : '') + '</div>' +
       '<div class="field"><label>New position ID <span class="hint">(example R2-P3 or BR1-H1)</span></label><input type="text" name="position" value="' + esc(e.position || '') + '"></div>' +
       '<div class="field"><label>Description <span class="hint">(example Rail #2, Position 3)</span></label><input type="text" name="location" value="' + esc(e.location || '') + '"></div>', function (v) {
         return api('moveHoist', { id: id, position: v.position, location: v.location });

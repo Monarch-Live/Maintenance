@@ -148,3 +148,9 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 .v-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 64px; border: 0; background: rgba(255,255,255,.12); color: #fff; font-size: 34px; border-radius: 10px; }
 .v-prev { left: 8px; } .v-next { right: 8px; }
 .v-hint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 14px); left: 0; right: 0; text-align: center; color: rgba(255,255,255,.6); font-size: 13px; pointer-events: none; }
+.hmap { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 6px; margin-top: 10px; }
+.hmap svg { display: block; width: 100%; height: auto; }
+.hmap-h { cursor: pointer; }
+.hmap-key { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin: 8px 4px 0; }
+.hmap-key i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.hmap-key i.hk-empty { background: #fff; border: 1px dashed #B9B2A8; }

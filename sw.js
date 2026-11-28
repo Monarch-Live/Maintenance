@@ -1,6 +1,6 @@
 // Keeps the app's own files on the phone so it opens fast and works with a weak signal.
 // Data always comes fresh from the Google Sheet when there is a connection.
-var CACHE = 'monarch-v6';
+var CACHE = 'monarch-v7';
 var FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/logo-white.png', 'icons/icon-192.png', 'icons/favicon-32.png'];
 

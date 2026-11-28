@@ -1,6 +1,6 @@
 // Keeps the app's own files on the phone so it opens fast and works with a weak signal.
 // Data always comes fresh from the Google Sheet when there is a connection.
-var CACHE = 'monarch-v10';
+var CACHE = 'monarch-v11';
 var FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/logo-white.png', 'icons/truck.png', 'icons/icon-192.png', 'icons/favicon-32.png'];
 
@@ -16,7 +16,8 @@ self.addEventListener('fetch', function (e) {
   var url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // never cache the Google data calls
   // network first, but on a weak signal don't wait more than 3 seconds before using the saved copy
-  var net = fetch(e.request).then(function (res) {
+  // no-cache = always check GitHub for a newer copy (otherwise the browser may reuse an old one for up to 10 minutes)
+  var net = fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then(function (res) {
     var copy = res.clone();
     caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
     return res;

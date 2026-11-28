@@ -1,0 +1,599 @@
+/* Monarch Maintenance - phone app.  Plain JavaScript, no build step. */
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------ setup
+  var API = window.MONARCH_API || '';
+  var qs = new URLSearchParams(location.search);
+  if (qs.get('api') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) API = qs.get('api'); // local testing only
+  var TOKEN = qs.get('u') || store('monarch_u') || '';
+  if (qs.get('u')) store('monarch_u', qs.get('u'));
+
+  var D = null;                 // data from the sheet
+  var plant = store('monarch_plant') || '';
+  var tab = 'todo';
+  var stack = [];               // detail pages: {kind:'equip'|'issue', id}
+  var search = '';
+  var showLater = false;
+  var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
+  var UNITS = [['days', 'day(s)'], ['workdays', 'workday(s) Mon-Sat'], ['weeks', 'week(s)'], ['months', 'month(s)'], ['years', 'year(s)']];
+
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var view = $('#view');
+
+  function store(k, v) {
+    try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; }
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function linkify(s) {
+    return esc(s).replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'; });
+  }
+
+  // ------------------------------------------------------------ dates (yyyy-mm-dd strings)
+  function utc(s) { var p = String(s).split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
+  function days(a, b) { return Math.round((utc(b) - utc(a)) / 864e5); }
+  function isYmd(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')); }
+  var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function pretty(s) { if (!isYmd(s)) return s || ''; var d = new Date(utc(s)); return DOW[d.getUTCDay()] + ' ' + (d.getUTCMonth() + 1) + '/' + d.getUTCDate(); }
+  function short(s) {
+    if (!isYmd(s)) return s || ''; var d = new Date(utc(s));
+    var str = (d.getUTCMonth() + 1) + '/' + d.getUTCDate();
+    return d.getUTCFullYear() === new Date(utc(D.today)).getUTCFullYear() ? str : str + '/' + String(d.getUTCFullYear()).slice(2);
+  }
+  function localToday() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+  function taskState(t) {
+    if (!isYmd(t.nextDue)) return { cls: 'ok', text: 'No due date', n: 9999 };
+    var n = days(D.today, t.nextDue);
+    if (n < 0) return { cls: 'overdue', text: (-n) + (n === -1 ? ' day' : ' days') + ' overdue', n: n };
+    if (n === 0) return { cls: 'soon', text: 'Due today', n: n };
+    if (n === 1) return { cls: 'soon', text: 'Due tomorrow', n: n };
+    if (n <= D.dueSoonDays) return { cls: 'soon', text: 'Due ' + pretty(t.nextDue), n: n };
+    return { cls: 'ok', text: 'Due ' + pretty(t.nextDue), n: n };
+  }
+  function everyText(t) {
+    var u = { days: 'day', workdays: 'workday', weeks: 'week', months: 'month', years: 'year' }[t.unit] || t.unit;
+    if (+t.every === 1) return u === 'workday' ? 'Every workday' : 'Every ' + u;
+    if (t.unit === 'months' && +t.every === 3) return 'Every 3 months (quarterly)';
+    if (t.unit === 'months' && +t.every === 6) return 'Every 6 months (2x a year)';
+    return 'Every ' + t.every + ' ' + u + 's';
+  }
+
+  // ------------------------------------------------------------ data access
+  function api(action, payload) {
+    if (!API) return Promise.reject(new Error('The app is not connected to the Google Sheet yet.'));
+    var req;
+    if (action === 'load') {
+      req = fetch(API + (API.indexOf('?') < 0 ? '?' : '&') + 'action=load&u=' + encodeURIComponent(TOKEN), { redirect: 'follow' });
+    } else {
+      var body = Object.assign({ action: action, u: TOKEN }, payload || {});
+      // text/plain avoids a CORS preflight, which Apps Script cannot answer
+      req = fetch(API, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+    }
+    return req.then(function (r) { return r.json(); }).then(function (res) {
+      if (!res.ok) { var e = new Error(res.error || 'Something went wrong'); e.code = res.code; throw e; }
+      if (res.data) setData(res.data);
+      return res;
+    });
+  }
+
+  function setData(d) {
+    D = d;
+    try { localStorage.setItem('monarch_data', JSON.stringify(d)); } catch (e) { /* storage full: fine */ }
+    if (!plant || D.user.plants.indexOf(plant) < 0) plant = D.user.plants[0];
+    render();
+  }
+
+  function load(quiet) {
+    var btn = $('#refreshBtn'); btn.classList.add('spin');
+    return api('load').then(function () { D.offline = false; render(); })
+      .catch(function (e) {
+        if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return showMessage('Link not recognized', esc(e.message)); }
+        if (D) { D.offline = true; render(); if (!quiet) toast('Could not reach the server. Showing saved data.', true); }
+        else showMessage('Can’t connect', esc(e.message) + '<br><br>Check your signal and tap ↻ to try again.');
+      })
+      .then(function () { btn.classList.remove('spin'); });
+  }
+
+  function equipById(id) { return D.equipment.find(function (e) { return e.id === id; }); }
+  function equipName(id) { var e = equipById(id); return e ? e.name : (id ? id : 'Whole plant'); }
+  function inPlant(x) { return x.plant === plant; }
+  function tasksHere() { return D.tasks.filter(inPlant); }
+  function openIssuesHere() { return D.issues.filter(function (x) { return inPlant(x) && x.status !== 'Closed'; }); }
+
+  // ------------------------------------------------------------ rendering
+  function render() {
+    if (!D) return;
+    renderPlantToggle();
+    var overdue = tasksHere().filter(function (t) { return taskState(t).n < 0; }).length;
+    $('#badgeTodo').textContent = overdue || '';
+    $('#badgeProblems').textContent = openIssuesHere().length || '';
+    document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
+    var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
+    var top = stack[stack.length - 1];
+    if (top && top.kind === 'equip') html += equipPage(top.id);
+    else if (top && top.kind === 'issue') html += issuePage(top.id);
+    else if (tab === 'todo') html += todoPage();
+    else if (tab === 'equipment') html += equipmentPage();
+    else html += problemsPage();
+    var keepFocus = document.activeElement && document.activeElement.id === 'searchBox';
+    view.innerHTML = html;
+    if (keepFocus) { var sb = $('#searchBox'); sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); }
+  }
+
+  function renderPlantToggle() {
+    var el = $('#plantToggle');
+    if (D.user.plants.length < 2) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = D.user.plants.map(function (p) {
+      return '<button data-plant="' + p + '" class="' + (p === plant ? 'on' : '') + '">' + PLANTS[p] + '</button>';
+    }).join('');
+  }
+
+  function showMessage(title, body) {
+    view.innerHTML = '<div class="notice"><h3 style="margin-top:0">' + esc(title) + '</h3><p>' + body + '</p></div>';
+  }
+
+  // ---- To do
+  function taskRow(t, showEquip) {
+    var st = taskState(t);
+    return '<div class="row ' + (st.cls === 'ok' ? '' : st.cls) + '">' +
+      '<button class="main" style="background:none;border:0;padding:0;text-align:left" data-act="task" data-id="' + esc(t.id) + '">' +
+      '<div class="title">' + esc(t.task) + '</div>' +
+      '<div class="meta">' + (showEquip ? esc(equipName(t.equip)) + ' · ' : '') + '<span class="when ' + st.cls + '">' + st.text + '</span>' +
+      (t.lastDone ? ' · last ' + short(t.lastDone) + (t.lastBy ? ' ' + esc(t.lastBy) : '') : '') + '</div></button>' +
+      '<button class="check" aria-label="Mark done" data-act="done" data-id="' + esc(t.id) + '">&#x2713;</button></div>';
+  }
+
+  function todoPage() {
+    var ts = tasksHere().slice().sort(function (a, b) { return taskState(a).n - taskState(b).n; });
+    var over = ts.filter(function (t) { return taskState(t).n < 0; });
+    var soon = ts.filter(function (t) { var n = taskState(t).n; return n >= 0 && n <= D.dueSoonDays; });
+    var later = ts.filter(function (t) { return taskState(t).n > D.dueSoonDays; });
+    var h = '<div class="sub">Hi ' + esc(D.user.name) + ' · ' + PLANTS[plant] + '</div>';
+    h += '<button class="btn btn-outline big-report" data-act="report" style="margin-top:12px">⚠ Report a problem</button>';
+    if (over.length) h += '<h2 class="red">Overdue <span class="count">' + over.length + '</span></h2><div class="card">' + over.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
+    if (soon.length) h += '<h2 class="amber">Due soon <span class="count">' + soon.length + '</span></h2><div class="card">' + soon.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
+    if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing due in the next ' + D.dueSoonDays + ' days</div>';
+    var open = openIssuesHere();
+    if (open.length) {
+      h += '<h2>Open problems <span class="count">' + open.length + '</span></h2><div class="card">' + open.slice(0, 3).map(issueRow).join('') + '</div>';
+      if (open.length > 3) h += '<button class="link" data-tab-go="problems">See all ' + open.length + ' open problems ›</button>';
+    }
+    h += '<h2>Later <span class="count">' + later.length + '</span></h2>';
+    if (showLater) h += '<div class="card">' + later.map(function (t) { return taskRow(t, true); }).join('') + '</div>' +
+      '<button class="link" data-act="toggleLater">Hide</button>';
+    else h += '<button class="link" data-act="toggleLater">Show everything coming up ›</button>';
+    h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addTask">+ Add a recurring task</button></div>';
+    return h;
+  }
+
+  // ---- Equipment list + keyword search
+  function equipStatus(id) {
+    var bad = D.issues.some(function (x) { return x.equip === id && x.status !== 'Closed'; }) ||
+      D.tasks.some(function (t) { return t.equip === id && taskState(t).n < 0; });
+    if (bad) return 'red';
+    return D.tasks.some(function (t) { return t.equip === id && taskState(t).cls === 'soon'; }) ? 'amber' : '';
+  }
+
+  function equipmentPage() {
+    var h = '<input id="searchBox" class="search" type="search" placeholder="Search equipment, problems, history…" value="' + esc(search) + '" autocomplete="off">';
+    var eq = D.equipment.filter(inPlant);
+    var q = search.trim().toLowerCase();
+    if (q) {
+      var words = q.split(/\s+/);
+      var hit = function (s) { s = String(s || '').toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); };
+      var e2 = eq.filter(function (e) { return hit([e.name, e.type, e.model, e.serial, e.location, e.position, e.notes, e.id].join(' ')); });
+      var t2 = tasksHere().filter(function (t) { return hit(t.task + ' ' + t.notes + ' ' + equipName(t.equip)); });
+      var i2 = D.issues.filter(inPlant).filter(function (x) { return hit([x.problem, x.checked, x.cause, x.fix, x.part, x.id, equipName(x.equip)].join(' ')); });
+      var h2 = D.history.filter(inPlant).filter(function (r) { return !r.issue && hit(r.details + ' ' + r.by + ' ' + equipName(r.equip)); }).reverse();
+      if (!e2.length && !t2.length && !i2.length && !h2.length) return h + '<div class="empty">Nothing found for “' + esc(search) + '”.</div>';
+      if (e2.length) h += '<div class="group-h">Equipment</div><div class="card">' + e2.map(equipRow).join('') + '</div>';
+      if (i2.length) h += '<div class="group-h">Problems</div><div class="card">' + i2.map(issueRow).join('') + '</div>';
+      if (t2.length) h += '<div class="group-h">Recurring tasks</div><div class="card">' + t2.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
+      if (h2.length) h += '<div class="group-h">History</div><div class="card timeline">' + h2.slice(0, 60).map(function (r) { return histRow(r, true); }).join('') + '</div>';
+      return h;
+    }
+    var groups = {};
+    eq.forEach(function (e) { (groups[e.type || 'Other'] = groups[e.type || 'Other'] || []).push(e); });
+    var order = ['Batch plant', 'Mixer', 'Production', 'Hoist', 'Lifting', 'Mobile', 'Shop', 'Forms', 'Safety'];
+    Object.keys(groups).sort(function (a, b) {
+      var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    }).forEach(function (g) {
+      var list = groups[g].sort(function (a, b) {
+        if (g === 'Hoist') { if (/\(all\)/.test(a.name)) return -1; if (/\(all\)/.test(b.name)) return 1; }
+        return a.name.localeCompare(b.name, undefined, { numeric: true });
+      });
+      h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + list.map(equipRow).join('') + '</div>';
+    });
+    if (D.user.owner) h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addEquip">+ Add equipment</button></div>';
+    return h;
+  }
+
+  function equipRow(e) {
+    var st = equipStatus(e.id);
+    var meta = [e.position, e.location, e.model].filter(Boolean).join(' · ');
+    return '<button class="row" data-act="openEquip" data-id="' + esc(e.id) + '"><span class="dot ' + st + '"></span><span class="main">' +
+      '<div class="title">' + esc(e.name) + '</div>' + (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') + '</span><span class="chev">›</span></button>';
+  }
+
+  function thumbUrl(link) {
+    var m = String(link || '').match(/\/d\/([^/]+)/) || String(link || '').match(/[?&]id=([^&]+)/);
+    return m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w800' : '';
+  }
+  function photoThumb(link) {
+    var t = thumbUrl(link);
+    return t ? '<a href="' + esc(link) + '" target="_blank" rel="noopener"><img class="thumb" loading="lazy" src="' + esc(t) + '" alt="Photo"></a>' : '';
+  }
+
+  function histRow(r, showEquip) {
+    return '<div class="row"><div class="tdate">' + short(r.date) + '</div><div class="main">' +
+      '<div class="title" style="font-weight:600">' + esc(r.type) + (showEquip ? ' · ' + esc(equipName(r.equip)) : '') + '</div>' +
+      '<div class="meta" style="color:var(--ink)">' + linkify(r.details) + '</div>' +
+      '<div class="meta">' + esc(r.by || '') + (r.issue ? ' · ' + esc(r.issue) : '') + '</div>' + photoThumb(r.photo) + '</div></div>';
+  }
+
+  function equipPage(id) {
+    var e = equipById(id);
+    if (!e) { stack.pop(); return tab === 'equipment' ? equipmentPage() : todoPage(); }
+    var h = '<button class="back" data-act="back">‹ Back</button>';
+    h += '<h1 class="detail-h">' + esc(e.name) + '</h1><div class="sub">' + PLANTS[e.plant] + ' · ' + esc(e.type || '') + '</div>';
+    var facts = [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial]].filter(function (f) { return f[1]; });
+    if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
+    if (e.notes) h += '<div class="notes clamp" data-act="unclamp">' + linkify(e.notes) + '</div>';
+    h += '<div class="btn-row" style="margin-top:14px"><button class="btn btn-outline" data-act="report" data-equip="' + esc(e.id) + '">⚠ Report problem</button>' +
+      '<button class="btn btn-plain" data-act="note" data-equip="' + esc(e.id) + '">+ Note / photo</button></div>';
+    h += '<div class="btn-row" style="margin-top:8px"><button class="btn btn-plain" data-act="addTask" data-equip="' + esc(e.id) + '">+ Recurring task</button>' +
+      '<button class="btn btn-plain" data-act="addDoc" data-equip="' + esc(e.id) + '">+ Document</button></div>';
+    if (e.type === 'Hoist' && !/\(all\)/.test(e.name)) h += '<button class="link" data-act="move" data-equip="' + esc(e.id) + '">Hoist moved? Change position ›</button>';
+    if (D.user.owner) h += '<button class="link" data-act="editEquip" data-equip="' + esc(e.id) + '">Edit details ›</button>';
+
+    var iss = D.issues.filter(function (x) { return x.equip === id; });
+    var open = iss.filter(function (x) { return x.status !== 'Closed'; });
+    if (open.length) h += '<h2 class="red">Open problems</h2><div class="card">' + open.map(issueRow).join('') + '</div>';
+    var ts = D.tasks.filter(function (t) { return t.equip === id; }).sort(function (a, b) { return taskState(a).n - taskState(b).n; });
+    h += '<h2>Recurring tasks <span class="count">' + ts.length + '</span></h2>';
+    h += ts.length ? '<div class="card">' + ts.map(function (t) { return taskRow(t, false); }).join('') + '</div>' : '<div class="sub">None yet.</div>';
+    var docs = D.docs.filter(function (d) { return d.equip === id; });
+    if (docs.length) h += '<h2>Documents</h2><div class="card">' + docs.map(function (d) {
+      return '<a class="row" style="text-decoration:none;color:inherit" href="' + esc(d.link) + '" target="_blank" rel="noopener"><span class="main"><div class="title">' +
+        esc(d.title) + '</div><div class="meta">Added ' + short(d.added) + ' ' + esc(d.by || '') + '</div></span><span class="chev">↗</span></a>';
+    }).join('') + '</div>';
+    var hist = D.history.filter(function (r) { return r.equip === id; }).slice().reverse();
+    h += '<h2>History <span class="count">' + hist.length + '</span></h2>';
+    h += hist.length ? '<div class="card timeline">' + hist.slice(0, 100).map(function (r) { return histRow(r, false); }).join('') + '</div>' : '<div class="sub">Nothing logged yet.</div>';
+    return h;
+  }
+
+  // ---- Problems
+  function issueRow(x) {
+    var closed = x.status === 'Closed';
+    var age = isYmd(x.reported) ? days(x.reported, D.today) : 0;
+    return '<button class="row" data-act="openIssue" data-id="' + esc(x.id) + '"><span class="dot ' + (closed ? 'green' : 'red') + '"></span><span class="main">' +
+      '<div class="title">' + esc(String(x.problem).slice(0, 110)) + (String(x.problem).length > 110 ? '…' : '') + '</div>' +
+      '<div class="meta">' + esc(equipName(x.equip)) + ' · ' + (closed ? 'fixed ' + short(x.closed) : 'open ' + (age === 0 ? 'today' : age + (age === 1 ? ' day' : ' days'))) +
+      ' · ' + esc(x.id) + '</div></span><span class="chev">›</span></button>';
+  }
+
+  function problemsPage() {
+    var h = '<button class="btn btn-red big-report" data-act="report">⚠ Report a problem</button>';
+    var all = D.issues.filter(inPlant);
+    var open = all.filter(function (x) { return x.status !== 'Closed'; }).reverse();
+    var closed = all.filter(function (x) { return x.status === 'Closed'; }).sort(function (a, b) { return String(b.closed).localeCompare(String(a.closed)); });
+    h += '<h2 class="red">Open <span class="count">' + open.length + '</span></h2>';
+    h += open.length ? '<div class="card">' + open.map(issueRow).join('') + '</div>' : '<div class="allgood">✓ No open problems</div>';
+    h += '<h2>Fixed <span class="count">' + closed.length + '</span></h2>';
+    h += closed.length ? '<div class="card">' + closed.slice(0, 40).map(issueRow).join('') + '</div>' +
+      (closed.length > 40 ? '<div class="sub" style="margin-top:8px">Older ones: use Search on the Equipment tab.</div>' : '') : '<div class="sub">None yet.</div>';
+    return h;
+  }
+
+  function issuePage(id) {
+    var x = D.issues.find(function (i) { return i.id === id; });
+    if (!x) { stack.pop(); return problemsPage(); }
+    var closed = x.status === 'Closed';
+    var h = '<button class="back" data-act="back">‹ Back</button>';
+    h += '<div><span class="pill ' + (closed ? 'green' : 'red') + '">' + (closed ? 'FIXED' : 'OPEN') + '</span> <span class="sub">' + esc(x.id) + '</span></div>';
+    h += '<h1 class="detail-h" style="margin-top:6px;font-size:18px;font-weight:650">' + esc(x.problem) + '</h1>';
+    h += '<div class="sub"><a href="#" data-act="openEquip" data-id="' + esc(x.equip) + '" style="color:var(--red)">' + esc(equipName(x.equip)) + '</a> · reported ' + short(x.reported) + ' by ' + esc(x.by) + '</div>';
+    if (x.photo && thumbUrl(x.photo)) h += '<a href="' + esc(x.photo) + '" target="_blank" rel="noopener"><img class="photo-big" src="' + esc(thumbUrl(x.photo)) + '" alt="Photo"></a>';
+    h += '<h2>What we checked</h2>';
+    h += x.checked ? '<div class="notes checked">' + linkify(x.checked) + '</div>' : '<div class="sub">Nothing yet.</div>';
+    if (closed) {
+      h += '<h2>Actual cause</h2><div class="notes">' + linkify(x.cause || '—') + '</div>';
+      h += '<h2>Fix</h2><div class="notes">' + linkify(x.fix || '—') + (x.part ? '\n\nPart used: ' + esc(x.part) : '') + '</div>';
+      h += '<div class="sub" style="margin-top:8px">Closed ' + short(x.closed) + ' by ' + esc(x.closedBy) + '</div>';
+      h += '<div class="btn-row" style="margin-top:16px"><button class="btn btn-plain" data-act="reopen" data-id="' + esc(x.id) + '">It came back: reopen</button></div>';
+    } else {
+      h += '<div class="btn-row" style="margin-top:16px"><button class="btn btn-plain" data-act="check" data-id="' + esc(x.id) + '">+ What we checked</button>' +
+        '<button class="btn btn-green" data-act="close" data-id="' + esc(x.id) + '">✓ Fixed it</button></div>';
+    }
+    var photos = D.history.filter(function (r) { return r.issue === id && r.photo; });
+    if (photos.length) h += '<h2>Photos</h2><div style="display:flex;gap:8px;flex-wrap:wrap">' + photos.map(function (r) { return photoThumb(r.photo); }).join('') + '</div>';
+    return h;
+  }
+
+  // ------------------------------------------------------------ forms (bottom sheet)
+  var sheetWrap = $('#sheetWrap'), sheet = $('#sheet');
+  var pendingPhoto = null, pendingFile = null;
+
+  function openSheet(html, onSubmit) {
+    pendingPhoto = null; pendingFile = null;
+    sheet.innerHTML = '<form novalidate>' + html + '<div class="err" id="formErr" hidden></div><div class="sheet-actions">' +
+      '<button type="button" class="btn btn-plain" data-act="cancel">Cancel</button><button type="submit" class="btn btn-red" id="saveBtn">Save</button></div></form>';
+    sheetWrap.hidden = false;
+    var form = $('form', sheet);
+    var first = form.querySelector('textarea, input[type=text]');
+    if (first && window.innerWidth > 700) first.focus();
+    form.onsubmit = function (ev) {
+      ev.preventDefault();
+      var vals = {};
+      Array.prototype.forEach.call(form.elements, function (el) { if (el.name) vals[el.name] = el.value.trim(); });
+      var btn = $('#saveBtn'); btn.disabled = true; btn.textContent = 'Saving…';
+      $('#formErr').hidden = true;
+      Promise.resolve().then(function () { return onSubmit(vals); }).then(function (res) {
+        closeSheet(); if (res && res.message) toast(res.message);
+      }).catch(function (e) {
+        btn.disabled = false; btn.textContent = 'Save';
+        var er = $('#formErr'); er.hidden = false;
+        er.textContent = /Failed to fetch|NetworkError|Load failed/.test(e.message) ? 'No connection. Try again when you have signal.' : e.message;
+      });
+    };
+  }
+  function closeSheet() { sheetWrap.hidden = true; sheet.innerHTML = ''; }
+
+  function photoField(label) {
+    return '<div class="field"><label>' + (label || 'Photo') + ' <span class="hint">(optional)</span></label><div class="photo-pick">' +
+      '<label class="btn btn-plain" style="margin:0">📷 Add photo<input type="file" accept="image/*" data-photo hidden></label><img id="photoPrev" hidden alt=""></div></div>';
+  }
+  function equipSelect(selected, allowNone) {
+    var eq = D.equipment.filter(inPlant).slice().sort(function (a, b) {
+      return (a.type || '').localeCompare(b.type || '') || a.name.localeCompare(b.name, undefined, { numeric: true });
+    });
+    var groups = {};
+    eq.forEach(function (e) { (groups[e.type || 'Other'] = groups[e.type || 'Other'] || []).push(e); });
+    var h = '<select name="equip">' + (allowNone ? '<option value="">Whole plant / not one machine</option>' : '<option value="">Pick one…</option>');
+    Object.keys(groups).forEach(function (g) {
+      h += '<optgroup label="' + esc(g) + '">' + groups[g].map(function (e) {
+        return '<option value="' + esc(e.id) + '"' + (e.id === selected ? ' selected' : '') + '>' + esc(e.name) + '</option>';
+      }).join('') + '</optgroup>';
+    });
+    return h + '</select>';
+  }
+  function unitSelect(sel) {
+    return '<select name="unit">' + UNITS.map(function (u) { return '<option value="' + u[0] + '"' + (u[0] === sel ? ' selected' : '') + '>' + u[1] + '</option>'; }).join('') + '</select>';
+  }
+
+  // resize photos on the phone so uploads are quick (max 1600 px, JPEG)
+  function readPhoto(file) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        var max = 1600, w = img.naturalWidth, h = img.naturalHeight, s = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.72));
+      };
+      img.onerror = function () { reject(new Error('Could not read that photo.')); };
+      img.src = url;
+    });
+  }
+  function readFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (file.size > 20 * 1024 * 1024) return reject(new Error('That file is over 20 MB. Add it to Google Drive and paste the link instead.'));
+      var r = new FileReader(); r.onload = function () { resolve(r.result); }; r.onerror = function () { reject(new Error('Could not read the file.')); };
+      r.readAsDataURL(file);
+    });
+  }
+
+  sheet.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (el.matches('[data-photo]') && el.files[0]) {
+      readPhoto(el.files[0]).then(function (d) { pendingPhoto = d; var p = $('#photoPrev'); p.src = d; p.hidden = false; })
+        .catch(function (e) { toast(e.message, true); });
+    }
+    if (el.matches('[data-file]') && el.files[0]) {
+      var f = el.files[0];
+      (/^image\//.test(f.type) ? readPhoto(f) : readFile(f)).then(function (d) {
+        pendingFile = { data: d, name: f.name }; $('#fileName').textContent = f.name;
+        var t = sheet.querySelector('input[name=title]'); if (t && !t.value) t.value = f.name.replace(/\.[^.]+$/, '');
+      }).catch(function (e) { toast(e.message, true); });
+    }
+  });
+
+  function formReport(equip) {
+    openSheet('<h3>Report a problem</h3><div class="sub">' + PLANTS[plant] + '. One line is enough. A photo helps.</div>' +
+      '<div class="field"><label>What machine?</label>' + equipSelect(equip, true) + '</div>' +
+      '<div class="field"><label>What’s wrong?</label><textarea name="problem" placeholder="Example: water over-batching again, ran to 600 lb"></textarea></div>' +
+      photoField(), function (v) {
+        if (!v.problem) throw new Error('Say what’s wrong.');
+        return api('reportIssue', { plant: plant, equip: v.equip, problem: v.problem, photo: pendingPhoto });
+      });
+  }
+
+  function formDone(taskId) {
+    var t = D.tasks.find(function (x) { return x.id === taskId; });
+    var today = D.today || localToday();
+    openSheet('<h3>✓ ' + esc(t.task) + '</h3><div class="sub">' + esc(equipName(t.equip)) + ' · ' + everyText(t) + '</div>' +
+      (t.notes ? '<div class="notes" style="margin-bottom:6px">' + linkify(t.notes) + '</div>' : '') +
+      '<div class="field"><label>Done on</label><input type="date" name="date" value="' + today + '" max="' + today + '"></div>' +
+      '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="note" placeholder="Anything worth knowing next time"></div>' +
+      photoField(), function (v) {
+        return api('completeTask', { taskId: taskId, date: v.date, note: v.note, photo: pendingPhoto });
+      });
+    $('#saveBtn').textContent = 'Mark done';
+    $('#saveBtn').classList.replace('btn-red', 'btn-green');
+  }
+
+  function formTaskInfo(taskId) {
+    var t = D.tasks.find(function (x) { return x.id === taskId; });
+    var st = taskState(t);
+    var h = '<h3>' + esc(t.task) + '</h3><div class="sub">' + esc(equipName(t.equip)) + '</div>' +
+      '<dl class="facts"><dt>How often</dt><dd>' + everyText(t) + '</dd><dt>Next due</dt><dd><span class="when ' + st.cls + '">' + pretty(t.nextDue) + ' (' + st.text + ')</span></dd>' +
+      '<dt>Last done</dt><dd>' + (t.lastDone ? short(t.lastDone) + ' ' + esc(t.lastBy || '') : 'Not yet') + '</dd></dl>' +
+      (t.notes ? '<div class="notes">' + linkify(t.notes) + '</div>' : '');
+    if (D.user.owner) {
+      h += '<h3 style="margin-top:18px;font-size:16px">Change (owners)</h3>' +
+        '<div class="field"><label>Task</label><input type="text" name="task" value="' + esc(t.task) + '"></div>' +
+        '<div class="field"><label>How often</label><div class="inline"><input type="number" min="1" name="every" value="' + esc(t.every) + '">' + unitSelect(t.unit) + '</div></div>' +
+        '<div class="field"><label>Next due</label><input type="date" name="nextDue" value="' + esc(t.nextDue) + '"></div>' +
+        '<div class="field"><label>Notes</label><textarea name="notes">' + esc(t.notes || '') + '</textarea></div>' +
+        '<button type="button" class="link" data-act="removeTask" data-id="' + esc(t.id) + '">Remove this task</button>';
+    }
+    openSheet(h, function (v) {
+      if (!D.user.owner) return null;
+      return api('editTask', { taskId: taskId, task: v.task, every: v.every, unit: v.unit, nextDue: v.nextDue, notes: v.notes });
+    });
+    if (!D.user.owner) { $('#saveBtn').textContent = 'Mark done'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
+      $('form', sheet).onsubmit = function (ev) { ev.preventDefault(); formDone(taskId); }; }
+  }
+
+  function formAddTask(equip) {
+    openSheet('<h3>Add a recurring task</h3><div class="sub">' + PLANTS[plant] + '. It will show up on the To do list when it comes due.</div>' +
+      '<div class="field"><label>What needs doing?</label><input type="text" name="task" placeholder="Example: Grease conveyor bearings"></div>' +
+      '<div class="field"><label>Which machine?</label>' + equipSelect(equip, true) + '</div>' +
+      '<div class="field"><label>How often?</label><div class="inline"><input type="number" min="1" name="every" value="1">' + unitSelect('months') + '</div></div>' +
+      '<div class="field"><label>First due <span class="hint">(blank = one interval from today)</span></label><input type="date" name="firstDue"></div>' +
+      '<div class="field"><label>Notes <span class="hint">(optional: grease type, part #…)</span></label><input type="text" name="notes"></div>', function (v) {
+        if (!v.task) throw new Error('Type what needs doing.');
+        return api('addTask', { plant: plant, equip: v.equip, task: v.task, every: v.every, unit: v.unit, firstDue: v.firstDue, notes: v.notes });
+      });
+  }
+
+  function formNote(equip) {
+    openSheet('<h3>Add a note or photo</h3><div class="sub">' + esc(equipName(equip)) + '. For service visits, repairs, anything worth remembering.</div>' +
+      '<div class="field"><label>Type</label><select name="type"><option value="Note">Note</option><option value="Service">Service visit (outside company)</option></select></div>' +
+      '<div class="field"><label>What happened?</label><textarea name="text"></textarea></div>' +
+      '<div class="field"><label>Who did it? <span class="hint">(blank = you)</span></label><input type="text" name="by" placeholder="Example: Reliance"></div>' +
+      '<div class="field"><label>Date</label><input type="date" name="date" value="' + D.today + '" max="' + D.today + '"></div>' +
+      photoField(), function (v) {
+        if (!v.text && !pendingPhoto) throw new Error('Type a note or add a photo.');
+        return api('addNote', { plant: plant, equip: equip, type: v.type, text: v.text, by: v.by, date: v.date, photo: pendingPhoto });
+      });
+  }
+
+  function formDoc(equip) {
+    openSheet('<h3>Add a document</h3><div class="sub">' + esc(equipName(equip)) + '. Manual, drawing, lube chart, wiring diagram…</div>' +
+      '<div class="field"><label>File</label><label class="btn btn-plain" style="margin:0">📎 Pick a file<input type="file" data-file hidden></label> <span id="fileName" class="sub"></span></div>' +
+      '<div class="field"><label>…or paste a link <span class="hint">(Google Drive, website)</span></label><input type="url" name="link" placeholder="https://"></div>' +
+      '<div class="field"><label>Name</label><input type="text" name="title" placeholder="Example: Teka lube chart"></div>', function (v) {
+        if (!pendingFile && !v.link) throw new Error('Pick a file or paste a link.');
+        return api('addDoc', { plant: plant, equip: equip, title: v.title, link: v.link,
+          file: pendingFile && pendingFile.data, fileName: pendingFile && pendingFile.name });
+      });
+  }
+
+  function formCheck(id) {
+    openSheet('<h3>What did you check?</h3><div class="sub">Even “checked X, it was fine” helps the next person.</div>' +
+      '<div class="field"><textarea name="text" placeholder="Example: relay 13K4 LED goes off correctly"></textarea></div>' + photoField(), function (v) {
+        if (!v.text) throw new Error('Type what you checked.');
+        return api('addCheck', { issueId: id, text: v.text, photo: pendingPhoto });
+      });
+  }
+
+  function formClose(id) {
+    openSheet('<h3>✓ Close out the problem</h3><div class="sub">This is what makes the history useful next time.</div>' +
+      '<div class="field"><label>What was actually wrong?</label><textarea name="cause" placeholder="Example: relay contacts sticking when hot"></textarea></div>' +
+      '<div class="field"><label>What fixed it?</label><textarea name="fix" placeholder="Example: replaced relay 13K4"></textarea></div>' +
+      '<div class="field"><label>Did you use a spare part? <span class="hint">(optional)</span></label><input type="text" name="part" placeholder="Example: Phoenix Contact 2961192 relay"></div>' +
+      photoField('Photo of the fix'), function (v) {
+        if (!v.fix) throw new Error('Say what fixed it.');
+        return api('closeIssue', { issueId: id, cause: v.cause, fix: v.fix, part: v.part, photo: pendingPhoto });
+      });
+    $('#saveBtn').textContent = 'Close out'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
+  }
+
+  function formReopen(id) {
+    openSheet('<h3>Reopen this problem</h3><div class="field"><label>What happened?</label><input type="text" name="text" placeholder="Example: did it again today"></div>', function (v) {
+      return api('reopenIssue', { issueId: id, text: v.text });
+    });
+  }
+
+  function formMove(id) {
+    var e = equipById(id);
+    openSheet('<h3>Move ' + esc(e.name) + '</h3><div class="sub">Now at: ' + esc(e.position || 'not set') + (e.location ? ' (' + esc(e.location) + ')' : '') + '</div>' +
+      '<div class="field"><label>New position ID <span class="hint">(example R2-P3 or BR1-H1)</span></label><input type="text" name="position" value="' + esc(e.position || '') + '"></div>' +
+      '<div class="field"><label>Description <span class="hint">(example Rail #2, Position 3)</span></label><input type="text" name="location" value="' + esc(e.location || '') + '"></div>', function (v) {
+        return api('moveHoist', { id: id, position: v.position, location: v.location });
+      });
+  }
+
+  function formEquip(id) {
+    var e = id ? equipById(id) : { name: '', type: '', location: '', model: '', serial: '', notes: '' };
+    var types = ['Batch plant', 'Mixer', 'Production', 'Hoist', 'Lifting', 'Mobile', 'Shop', 'Forms', 'Safety', 'Other'];
+    openSheet('<h3>' + (id ? 'Edit ' + esc(e.name) : 'Add equipment at ' + PLANTS[plant]) + '</h3>' +
+      '<div class="field"><label>Name</label><input type="text" name="name" value="' + esc(e.name) + '"></div>' +
+      '<div class="field"><label>Type</label><select name="type">' + types.map(function (t) { return '<option' + (t === e.type ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label>Location</label><input type="text" name="location" value="' + esc(e.location) + '"></div>' +
+      '<div class="field"><label>Make / model</label><input type="text" name="model" value="' + esc(e.model) + '"></div>' +
+      '<div class="field"><label>Serial #</label><input type="text" name="serial" value="' + esc(e.serial) + '"></div>' +
+      '<div class="field"><label>Notes</label><textarea name="notes">' + esc(e.notes) + '</textarea></div>', function (v) {
+        if (!v.name) throw new Error('Name the equipment.');
+        return id ? api('editEquipment', Object.assign({ id: id }, v)) : api('addEquipment', Object.assign({ plant: plant }, v)).then(function (r) {
+          if (r.id) { stack = [{ kind: 'equip', id: r.id }]; render(); } return r;
+        });
+      });
+  }
+
+  // ------------------------------------------------------------ events
+  function go(kind, id) { stack.push({ kind: kind, id: id }); render(); window.scrollTo(0, 0); }
+
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('[data-act],[data-tab],[data-plant],[data-tab-go]');
+    if (!el) return;
+    if (el.dataset.tab || el.dataset.tabGo) { tab = el.dataset.tab || el.dataset.tabGo; stack = []; render(); window.scrollTo(0, 0); return; }
+    if (el.dataset.plant) { plant = el.dataset.plant; store('monarch_plant', plant); stack = []; render(); return; }
+    var a = el.dataset.act, id = el.dataset.id, eq = el.dataset.equip;
+    if (el.tagName === 'A' && a) ev.preventDefault();
+    switch (a) {
+      case 'cancel': closeSheet(); break;
+      case 'back': stack.pop(); render(); break;
+      case 'toggleLater': showLater = !showLater; render(); break;
+      case 'openEquip': if (equipById(id)) go('equip', id); break;
+      case 'openIssue': go('issue', id); break;
+      case 'unclamp': el.classList.toggle('clamp'); break;
+      case 'done': formDone(id); break;
+      case 'task': formTaskInfo(id); break;
+      case 'report': formReport(eq); break;
+      case 'addTask': formAddTask(eq); break;
+      case 'note': formNote(eq); break;
+      case 'addDoc': formDoc(eq); break;
+      case 'move': formMove(eq); break;
+      case 'editEquip': formEquip(eq); break;
+      case 'addEquip': formEquip(null); break;
+      case 'check': formCheck(id); break;
+      case 'close': formClose(id); break;
+      case 'reopen': formReopen(id); break;
+      case 'removeTask':
+        if (confirm('Remove this task? (It stays in the Sheet, marked Active = NO.)')) {
+          api('editTask', { taskId: id, remove: true }).then(function (r) { closeSheet(); toast(r.message); }).catch(function (e) { toast(e.message, true); });
+        }
+        break;
+    }
+  });
+  sheetWrap.addEventListener('click', function (ev) { if (ev.target === sheetWrap) closeSheet(); });
+  view.addEventListener('input', function (ev) { if (ev.target.id === 'searchBox') { search = ev.target.value; render(); } });
+  $('#refreshBtn').addEventListener('click', function () { load(false); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && D && sheetWrap.hidden) load(true); });
+
+  var toastTimer;
+  function toast(msg, bad) {
+    var t = $('#toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 3200);
+  }
+
+  // ------------------------------------------------------------ start
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+  if (!TOKEN) {
+    showMessage('Welcome', 'Open this app with your personal link from Mark (it ends in <b>?u=</b> and a code). After that, you can add it to your home screen.');
+  } else if (!API) {
+    showMessage('Almost ready', 'The app is not connected to the Google Sheet yet.');
+  } else {
+    try { var saved = JSON.parse(localStorage.getItem('monarch_data') || 'null'); if (saved && saved.user) { D = saved; if (!plant || D.user.plants.indexOf(plant) < 0) plant = D.user.plants[0]; render(); } } catch (e) { /* ignore */ }
+    load(true);
+  }
+})();

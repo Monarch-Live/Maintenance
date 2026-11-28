@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Monarch Maintenance</title>
+<meta name="theme-color" content="#C8102E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Maintenance">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <img class="logo" src="icons/logo-white.png" alt="Monarch">
+    <span class="top-title">Maintenance</span>
+    <button class="refresh" id="refreshBtn" aria-label="Refresh">&#x21bb;</button>
+  </div>
+  <div class="plant-toggle" id="plantToggle" hidden></div>
+</header>
+
+<main id="view" aria-live="polite"><div class="loading">Loading…</div></main>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="todo" class="on"><span class="ti">&#x2713;</span>To do<b class="badge" id="badgeTodo"></b></button>
+  <button data-tab="equipment"><span class="ti">&#x2699;</span>Equipment</button>
+  <button data-tab="problems"><span class="ti">!</span>Problems<b class="badge" id="badgeProblems"></b></button>
+</nav>
+
+<div class="sheet-wrap" id="sheetWrap" hidden>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

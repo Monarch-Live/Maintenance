@@ -43,8 +43,9 @@
   <div class="ctl">
     <label>Plant <select id="plant"></select></label>
     <label>Sticker size <select id="size">
-      <option value="4x6">4 × 6 in (thermal label)</option>
-      <option value="6x10">6 × 10 in (large thermal label)</option>
+      <option value="6x10half">6 × 10 label, 2 per label (cut to 6 × 5)</option>
+      <option value="6x10">6 × 10 label, 1 per label</option>
+      <option value="4x6">4 × 6 label</option>
       <option value="letter">Letter paper, one per page</option>
     </select></label>
     <button class="go" id="printBtn">🖨 Print</button>
@@ -59,6 +60,7 @@
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
   var SIZES = { // inches: page w/h, qr, number font, cap font, footer font
     '4x6': { w: 4, h: 6, qr: 3.2, hid: 0.9, cap: 0.3, foot: 0.16 },
+    '6x10half': { w: 6, h: 5, page: [6, 10], per: 2, qr: 2.8, hid: 0.6, cap: 0.25, foot: 0.15, pad: 0.2 },
     '6x10': { w: 6, h: 10, qr: 5, hid: 1.5, cap: 0.45, foot: 0.24 },
     'letter': { w: 8.5, h: 11, qr: 5.5, hid: 1.6, cap: 0.5, foot: 0.25 }
   };
@@ -96,12 +98,13 @@
   function draw() {
     var z = SIZES[sizeSel.value];
     document.getElementById('sizeCss').textContent =
-      '@page { size: ' + z.w + 'in ' + z.h + 'in; margin: 0; }' +
-      '.label { width: ' + z.w + 'in; height: ' + z.h + 'in; padding: 0.3in; gap: ' + (z.h * 0.025) + 'in; }' +
+      '@page { size: ' + (z.page ? z.page[0] + 'in ' + z.page[1] : z.w + 'in ' + z.h) + 'in; margin: 0; }' +
+      (z.per ? '@media print { .label { page-break-after: auto; break-after: auto; } .label:nth-child(' + z.per + 'n) { page-break-after: always; break-after: page; } .label:nth-child(odd) { border-bottom: 1px dashed #999; } }' : '') +
+      '.label { width: ' + z.w + 'in; height: ' + z.h + 'in; padding: ' + (z.pad || 0.3) + 'in; gap: ' + (z.h * 0.025) + 'in; }' +
       '.label .qr { width: ' + z.qr + 'in; height: ' + z.qr + 'in; }' +
       '.label .hid { font-size: ' + z.hid + 'in; } .label .cap { font-size: ' + z.cap + 'in; }' +
       '.label .foot { font-size: ' + z.foot + 'in; } .label .code { font-size: ' + (z.foot * 0.8) + 'in; }' +
-      '@media screen { .label { zoom: ' + (sizeSel.value === '4x6' ? 0.75 : 0.5) + '; } }';
+      '@media screen { .label { zoom: ' + (z.w <= 4 || z.per ? 0.75 : 0.5) + '; } }';
     var on = {};
     Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { if (c.checked) on[c.dataset.id] = 1; });
     var L = list().filter(function (e) { return on[e.id]; });

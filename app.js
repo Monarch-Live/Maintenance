@@ -144,8 +144,10 @@
   // ------------------------------------------------------------ rendering
   // Truck + spinning gear while the app first loads (Mark 11/28); fades out once there's something to show.
   function hideSplash() {
-    var sp = document.getElementById('splash'); if (!sp || sp.classList.contains('out')) return;
-    sp.classList.add('out'); setTimeout(function () { sp.remove(); }, 400);
+    var sp = document.getElementById('splash'); if (!sp || sp.dataset.closing) return;
+    sp.dataset.closing = '1';
+    var wait = Math.max(0, 2500 - performance.now()); // Mark 11/28: show it at least 2.5 seconds
+    setTimeout(function () { sp.classList.add('out'); setTimeout(function () { sp.remove(); }, 400); }, wait);
   }
   function render() {
     if (!D) return;
@@ -456,6 +458,7 @@
   // First open: ask for a cell number and consent to texts (Mark 11/28). "Not now" asks again next time the app opens.
   var phoneAsked = false;
   function maybeAskPhone() {
+    if (document.getElementById('splash')) { setTimeout(maybeAskPhone, 300); return; } // after the loading screen
     if (phoneAsked || QRMODE || !D || !D.user.askPhone || D.user.contractor || !sheetWrap.hidden) return;
     phoneAsked = true;
     openSheet('<h3>Your cell phone number</h3>' +

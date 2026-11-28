@@ -93,7 +93,7 @@
     var btn = $('#refreshBtn'); btn.classList.add('spin');
     return api('load').then(function () { D.offline = false; render(); })
       .catch(function (e) {
-        if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return showMessage('Link not recognized', esc(e.message)); }
+        if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return askForLink('Link not recognized', 'This app tried the code <b>' + esc(TOKEN) + '</b>, which isn\u2019t on the list.'); }
         if (D) { D.offline = true; render(); if (!quiet) toast('Could not reach the server. Showing saved data.', true); }
         else showMessage('Can’t connect', esc(e.message) + '<br><br>Check your signal and tap ↻ to try again.');
       })
@@ -133,6 +133,20 @@
     el.innerHTML = D.user.plants.map(function (p) {
       return '<button data-plant="' + p + '" class="' + (p === plant ? 'on' : '') + '">' + PLANTS[p] + '</button>';
     }).join('');
+  }
+
+  // Lets a person paste their link (or just the code) when the app doesn't have a working one.
+  function askForLink(title, body) {
+    view.innerHTML = '<div class="notice"><h3 style="margin-top:0">' + esc(title) + '</h3><p>' + body + '</p>' +
+      '<div class="field"><label for="linkBox">Paste your personal link</label><input type="text" id="linkBox" autocomplete="off" placeholder="https://\u2026?u=abcd2345"></div>' +
+      '<button class="btn btn-red btn-block" id="linkSave">Open</button></div>';
+    $('#linkSave').onclick = function () {
+      var v = $('#linkBox').value.trim(), m = v.match(/[?&]u=([A-Za-z0-9]+)/);
+      var code = m ? m[1] : (/^[A-Za-z0-9]{4,}$/.test(v) ? v : '');
+      if (!code) { toast('That doesn\u2019t look like a personal link.', true); return; }
+      store('monarch_u', code); store('monarch_data', '');
+      location.href = location.pathname + '?u=' + encodeURIComponent(code);
+    };
   }
 
   function showMessage(title, body) {
@@ -590,7 +604,7 @@
   // ------------------------------------------------------------ start
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
   if (!TOKEN) {
-    showMessage('Welcome', 'Open this app with your personal link from Mark (it ends in <b>?u=</b> and a code). After that, you can add it to your home screen.');
+    askForLink('Welcome', 'Paste your personal link from Mark (it ends in <b>?u=</b> and a code). You only need to do this once.');
   } else if (!API) {
     showMessage('Almost ready', 'The app is not connected to the Google Sheet yet.');
   } else {

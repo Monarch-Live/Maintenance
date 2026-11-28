@@ -44,6 +44,7 @@
     var str = (d.getUTCMonth() + 1) + '/' + d.getUTCDate();
     return d.getUTCFullYear() === new Date(utc(D.today)).getUTCFullYear() ? str : str + '/' + String(d.getUTCFullYear()).slice(2);
   }
+  function full(s) { if (!isYmd(s)) return s || ''; var p = s.split('-'); return (+p[1]) + '/' + (+p[2]) + '/' + p[0].slice(2); }
   function localToday() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
   function taskState(t) {
@@ -231,7 +232,7 @@
   }
 
   function histRow(r, showEquip) {
-    return '<div class="row"><div class="tdate">' + short(r.date) + '</div><div class="main">' +
+    return '<div class="row"><div class="tdate">' + full(r.date) + '</div><div class="main">' +
       '<div class="title" style="font-weight:600">' + esc(r.type) + (showEquip ? ' · ' + esc(equipName(r.equip)) : '') + '</div>' +
       '<div class="meta" style="color:var(--ink)">' + linkify(r.details) + '</div>' +
       '<div class="meta">' + esc(r.by || '') + (r.issue ? ' · ' + esc(r.issue) : '') + '</div>' + photoThumb(r.photo) + '</div></div>';
@@ -261,7 +262,7 @@
     var docs = D.docs.filter(function (d) { return d.equip === id; });
     if (docs.length) h += '<h2>Documents</h2><div class="card">' + docs.map(function (d) {
       return '<a class="row" style="text-decoration:none;color:inherit" href="' + esc(d.link) + '" target="_blank" rel="noopener"><span class="main"><div class="title">' +
-        esc(d.title) + '</div><div class="meta">Added ' + short(d.added) + ' ' + esc(d.by || '') + '</div></span><span class="chev">↗</span></a>';
+        esc(d.title) + '</div><div class="meta">Added ' + full(d.added) + ' ' + esc(d.by || '') + '</div></span><span class="chev">↗</span></a>';
     }).join('') + '</div>';
     var hist = D.history.filter(function (r) { return r.equip === id; }).slice().reverse();
     h += '<h2>History <span class="count">' + hist.length + '</span></h2>';
@@ -275,7 +276,7 @@
     var age = isYmd(x.reported) ? days(x.reported, D.today) : 0;
     return '<button class="row" data-act="openIssue" data-id="' + esc(x.id) + '"><span class="dot ' + (closed ? 'green' : 'red') + '"></span><span class="main">' +
       '<div class="title">' + esc(String(x.problem).slice(0, 110)) + (String(x.problem).length > 110 ? '…' : '') + '</div>' +
-      '<div class="meta">' + esc(equipName(x.equip)) + ' · ' + (closed ? 'fixed ' + short(x.closed) : 'open ' + (age === 0 ? 'today' : age + (age === 1 ? ' day' : ' days'))) +
+      '<div class="meta">' + esc(equipName(x.equip)) + ' · ' + (closed ? 'fixed ' + full(x.closed) : 'open ' + (age === 0 ? 'today' : age + (age === 1 ? ' day' : ' days'))) +
       ' · ' + esc(x.id) + '</div></span><span class="chev">›</span></button>';
   }
 
@@ -299,14 +300,14 @@
     var h = '<button class="back" data-act="back">‹ Back</button>';
     h += '<div><span class="pill ' + (closed ? 'green' : 'red') + '">' + (closed ? 'FIXED' : 'OPEN') + '</span> <span class="sub">' + esc(x.id) + '</span></div>';
     h += '<h1 class="detail-h" style="margin-top:6px;font-size:18px;font-weight:650">' + esc(x.problem) + '</h1>';
-    h += '<div class="sub"><a href="#" data-act="openEquip" data-id="' + esc(x.equip) + '" style="color:var(--red)">' + esc(equipName(x.equip)) + '</a> · reported ' + short(x.reported) + ' by ' + esc(x.by) + '</div>';
+    h += '<div class="sub"><a href="#" data-act="openEquip" data-id="' + esc(x.equip) + '" style="color:var(--red)">' + esc(equipName(x.equip)) + '</a> · reported ' + full(x.reported) + ' by ' + esc(x.by) + '</div>';
     if (x.photo && thumbUrl(x.photo)) h += '<a href="' + esc(x.photo) + '" target="_blank" rel="noopener"><img class="photo-big" src="' + esc(thumbUrl(x.photo)) + '" alt="Photo"></a>';
     h += '<h2>What we checked</h2>';
     h += x.checked ? '<div class="notes checked">' + linkify(x.checked) + '</div>' : '<div class="sub">Nothing yet.</div>';
     if (closed) {
       h += '<h2>Actual cause</h2><div class="notes">' + linkify(x.cause || '—') + '</div>';
       h += '<h2>Fix</h2><div class="notes">' + linkify(x.fix || '—') + (x.part ? '\n\nPart used: ' + esc(x.part) : '') + '</div>';
-      h += '<div class="sub" style="margin-top:8px">Closed ' + short(x.closed) + ' by ' + esc(x.closedBy) + '</div>';
+      h += '<div class="sub" style="margin-top:8px">Closed ' + full(x.closed) + ' by ' + esc(x.closedBy) + '</div>';
       h += '<div class="btn-row" style="margin-top:16px"><button class="btn btn-plain" data-act="reopen" data-id="' + esc(x.id) + '">It came back: reopen</button></div>';
     } else {
       h += '<div class="btn-row" style="margin-top:16px"><button class="btn btn-plain" data-act="check" data-id="' + esc(x.id) + '">+ What we checked</button>' +
@@ -434,7 +435,7 @@
     var st = taskState(t);
     var h = '<h3>' + esc(t.task) + '</h3><div class="sub">' + esc(equipName(t.equip)) + '</div>' +
       '<dl class="facts"><dt>How often</dt><dd>' + everyText(t) + '</dd><dt>Next due</dt><dd><span class="when ' + st.cls + '">' + pretty(t.nextDue) + ' (' + st.text + ')</span></dd>' +
-      '<dt>Last done</dt><dd>' + (t.lastDone ? short(t.lastDone) + ' ' + esc(t.lastBy || '') : 'Not yet') + '</dd></dl>' +
+      '<dt>Last done</dt><dd>' + (t.lastDone ? full(t.lastDone) + ' ' + esc(t.lastBy || '') : 'Not yet') + '</dd></dl>' +
       (t.notes ? '<div class="notes">' + linkify(t.notes) + '</div>' : '');
     if (D.user.owner) {
       h += '<h3 style="margin-top:18px;font-size:16px">Change (owners)</h3>' +

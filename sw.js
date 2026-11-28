@@ -1,8 +1,8 @@
 // Keeps the app's own files on the phone so it opens fast and works with a weak signal.
 // Data always comes fresh from the Google Sheet when there is a connection.
-var CACHE = 'monarch-v8';
+var CACHE = 'monarch-v9';
 var FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
-  'icons/logo-white.png', 'icons/icon-192.png', 'icons/favicon-32.png'];
+  'icons/logo-white.png', 'icons/truck.png', 'icons/icon-192.png', 'icons/favicon-32.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
@@ -15,10 +15,19 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   var url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // never cache the Google data calls
-  // network first, fall back to the saved copy
-  e.respondWith(fetch(e.request).then(function (res) {
+  // network first, but on a weak signal don't wait more than 3 seconds before using the saved copy
+  var net = fetch(e.request).then(function (res) {
     var copy = res.clone();
     caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
     return res;
-  }).catch(function () { return caches.match(e.request, { ignoreSearch: true }); }));
+  });
+  var saved = function () { return caches.match(e.request, { ignoreSearch: true }); };
+  e.respondWith(new Promise(function (resolve) {
+    var done = false;
+    var finish = function (r) { if (!done && r) { done = true; resolve(r); } };
+    var timer = setTimeout(function () { saved().then(finish); }, 3000);
+    net.then(function (r) { clearTimeout(timer); finish(r); }).catch(function () {
+      clearTimeout(timer); saved().then(function (r) { finish(r); if (!done) net.then(finish, function () { resolve(Response.error()); }); });
+    });
+  }));
 });

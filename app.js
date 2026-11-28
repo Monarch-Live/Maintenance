@@ -141,6 +141,7 @@
     var top = stack[stack.length - 1];
     if (top && top.kind === 'equip') html += equipPage(top.id);
     else if (top && top.kind === 'issue') html += issuePage(top.id);
+    else if (top && top.kind === 'hoists') html += hoistsPage();
     else if (tab === 'todo') html += todoPage();
     else if (tab === 'equipment') html += equipmentPage();
     else html += problemsPage();
@@ -238,6 +239,14 @@
     }
     var groups = {};
     eq.forEach(function (e) { (groups[e.type || 'Other'] = groups[e.type || 'Other'] || []).push(e); });
+    var hoists = groups.Hoist; delete groups.Hoist;
+    if (hoists) {
+      var hs = hoists.map(function (e) { return equipStatus(e.id); });
+      var hst = hs.indexOf('red') >= 0 ? 'red' : hs.indexOf('amber') >= 0 ? 'amber' : '';
+      var n = hoists.filter(isHoist).length;
+      h += '<div class="group-h">Hoists</div><div class="card"><button class="row" data-act="openHoists"><span class="dot ' + hst + '"></span><span class="main">' +
+        '<div class="title">Hoist map &amp; list</div><div class="meta">' + n + ' hoist' + (n === 1 ? '' : 's') + ' at ' + PLANTS[plant] + '. Tap a hoist on the map to open it.</div></span><span class="chev">›</span></button></div>';
+    }
     var order = ['Batch plant', 'Mixer', 'Production', 'Hoist', 'Lifting', 'Mobile', 'Shop', 'Forms', 'Safety'];
     Object.keys(groups).sort(function (a, b) {
       var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
@@ -248,6 +257,77 @@
       h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + list.map(equipRow).join('') + '</div>';
     });
     if (D.user.owner) h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addEquip">+ Add equipment</button></div>';
+    return h;
+  }
+
+  // ------------------------------------------------------------ hoist map (same layout as the old Excel floor plans)
+  // Each slot is a fixed position ID. A hoist shows in the slot that matches its Position, so moving a hoist moves it on the map.
+  var Y = '#E8B500';
+  function rail(x1, x2, y) { return '<line x1="' + x1 + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '" stroke="' + Y + '" stroke-width="3"/>'; }
+  function vrail(x, y1, y2) { return '<line x1="' + x + '" y1="' + y1 + '" x2="' + x + '" y2="' + y2 + '" stroke="' + Y + '" stroke-width="3"/>'; }
+  function box(x1, y1, x2, y2) { return '<rect x="' + x1 + '" y="' + y1 + '" width="' + (x2 - x1) + '" height="' + (y2 - y1) + '" fill="none" stroke="#2B2B2B" stroke-width="2"/>'; }
+  function txt(x, y, t, anchor, size) { return '<text x="' + x + '" y="' + y + '" font-size="' + (size || 11) + '" font-weight="700" fill="#2B2B2B" text-anchor="' + (anchor || 'start') + '">' + t + '</text>'; }
+  var MAPS = {
+    NBT: (function () {
+      var g = '', slots = [], ry = { 4: 140, 3: 172, 2: 204, 1: 236 }, px = { 5: 32, 4: 82, 3: 190, 2: 296, 1: 336 };
+      g += box(10, 18, 300, 118) + box(10, 118, 356, 258) + box(10, 258, 140, 312) + box(250, 258, 330, 312) + txt(290, 290, 'Office', 'middle', 10);
+      [[3, 50], [2, 140], [1, 230]].forEach(function (b) { g += vrail(b[1], 20, 118) + txt(b[1] + 4, 32, 'Bridge #' + b[0], 'start', 10); slots.push({ pos: 'BR1-H' + b[0], x: b[1], y: 72 }); });
+      [4, 3, 2, 1].forEach(function (r) {
+        g += rail(10, 356, ry[r]) + txt(362, ry[r] + 4, 'Rail #' + r);
+        [5, 4, 3, 2, 1].forEach(function (p) { slots.push({ pos: 'R' + r + '-P' + p, x: px[p], y: ry[r] }); });
+      });
+      [5, 4, 3, 2, 1].forEach(function (p) { g += txt(px[p], 254, 'Pos ' + p, 'middle', 9); });
+      g += rail(10, 140, 285) + txt(146, 289, 'Rail #5 (Cage Room)', 'start', 10);
+      slots.push({ pos: 'R5-P1', x: 96, y: 285 });
+      return { w: 410, h: 320, g: g, slots: slots };
+    })(),
+    ST: (function () {
+      var g = '', slots = [];
+      g += box(8, 10, 340, 92) + box(8, 92, 380, 168) + box(8, 168, 380, 316);
+      g += vrail(186, 10, 92) + txt(192, 22, 'Bridge #8'); slots.push({ pos: 'BR8-H1', x: 186, y: 40 }, { pos: 'BR8-H2', x: 186, y: 72 });
+      g += vrail(262, 10, 92) + txt(268, 22, 'Bridge #7'); slots.push({ pos: 'BR7-H1', x: 262, y: 56 });
+      [[6, 96], [5, 156], [4, 216]].forEach(function (b) { g += vrail(b[1], 92, 168) + txt(b[1] + 4, 104, 'Bridge #' + b[0], 'start', 10); slots.push({ pos: 'BR' + b[0] + '-H1', x: b[1], y: 136 }); });
+      [[3, 30], [2, 104], [1, 176]].forEach(function (b) { g += vrail(b[1], 168, 316) + txt(b[1] + 5, 180, 'Bridge #' + b[0], 'start', 10); slots.push({ pos: 'BR' + b[0] + '-H1', x: b[1], y: 250 }); });
+      [[5, 192], [4, 222], [3, 252], [2, 282], [1, 306]].forEach(function (r) {
+        g += rail(214, 380, r[1]) + txt(386, r[1] + 4, 'Rail #' + r[0]);
+        slots.push({ pos: 'R' + r[0] + '-P1', x: 304, y: r[1] });
+        if (r[0] === 5) slots.push({ pos: 'R5-P2', x: 356, y: r[1] });
+      });
+      return { w: 430, h: 324, g: g, slots: slots };
+    })()
+  };
+  function hoistId(e) { return (String(e.name).match(/\bH-\w+/) || [e.id.replace(/^\w+-/, '')])[0]; }
+  function hoistMap(hoists) {
+    var m = MAPS[plant]; if (!m) return { svg: '', off: hoists };
+    var at = {}, off = [];
+    hoists.forEach(function (e) {
+      var k = String(e.position || '').toUpperCase().replace(/\s+/g, '');
+      if (m.slots.some(function (s) { return s.pos === k; })) (at[k] = at[k] || []).push(e); else off.push(e);
+    });
+    var fill = { red: '#C8102E', amber: '#D98A00', '': '#2E7D4F' };
+    var g = m.g;
+    m.slots.forEach(function (s) {
+      var list = at[s.pos] || [];
+      if (!list.length) { g += '<rect x="' + (s.x - 17) + '" y="' + (s.y - 10) + '" width="34" height="20" rx="4" fill="#fff" stroke="#B9B2A8" stroke-dasharray="3 2"/>'; return; }
+      list.forEach(function (e, i) {
+        var x = s.x + i * 8, y = s.y + i * 8;
+        g += '<g class="hmap-h" data-act="openEquip" data-id="' + esc(e.id) + '"><title>' + esc(label(e)) + '</title>' +
+          '<rect x="' + (x - 17) + '" y="' + (y - 10) + '" width="34" height="20" rx="4" fill="' + fill[equipStatus(e.id)] + '" stroke="#1E1E1E" stroke-width="1.2"/>' +
+          '<text x="' + x + '" y="' + (y + 4) + '" font-size="10.5" font-weight="800" fill="#fff" text-anchor="middle">' + esc(hoistId(e)) + '</text></g>';
+      });
+    });
+    return { svg: '<div class="hmap"><svg viewBox="0 0 ' + m.w + ' ' + m.h + '" role="img" aria-label="Hoist map">' + g + '</svg></div>', off: off };
+  }
+  function hoistsPage() {
+    var all = D.equipment.filter(function (e) { return inPlant(e) && e.type === 'Hoist'; });
+    var hoists = all.filter(isHoist).sort(byLabel), general = all.filter(function (e) { return !isHoist(e); });
+    var hm = hoistMap(hoists);
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Hoists · ' + PLANTS[plant] + '</h1>';
+    h += hm.svg + '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>OK</span><span><i style="background:#D98A00"></i>Due soon</span>' +
+      '<span><i style="background:#C8102E"></i>Overdue or open problem</span><span><i class="hk-empty"></i>Empty spot</span></div>';
+    if (hm.off.length) h += '<div class="sub" style="margin-top:6px">Not on the map (position not set or not a known spot): ' + hm.off.map(function (e) { return esc(hoistId(e)); }).join(', ') + '. Open it and tap “Hoist moved?” to set its spot.</div>';
+    if (general.length) h += '<div class="group-h">All hoists</div><div class="card">' + general.map(equipRow).join('') + '</div>';
+    h += '<div class="group-h">Each hoist</div><div class="card">' + hoists.map(equipRow).join('') + '</div>';
     return h;
   }
 
@@ -416,7 +496,24 @@
         return '<option value="' + esc(e.id) + '"' + (e.id === selected ? ' selected' : '') + '>' + esc(label(e)) + '</option>';
       }).join('') + '</optgroup>';
     });
-    return h + '</select>';
+    if (canAddMachine()) h += '<option value="__new">+ Add a new machine…</option>';
+    return h + '</select>' + (canAddMachine() ? '<div id="newMachine" hidden>' +
+      '<div class="field"><label>New machine name</label><input type="text" name="newName" placeholder="Example: Air compressor #2"></div>' +
+      '<div class="field"><label>Type</label><select name="newType">' + EQUIP_TYPES.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></div></div>' : '');
+  }
+  var EQUIP_TYPES = ['Batch plant', 'Mixer', 'Production', 'Hoist', 'Lifting', 'Mobile', 'Shop', 'Forms', 'Safety', 'Other'];
+  // Only Mark adds machines from the pick lists (Mark 11/28: "let it just be me").
+  function canAddMachine() { return !!(D && D.user.owner && /^mark\b/i.test(D.user.name || '')); }
+  // If "+ Add a new machine…" was picked, create it first, then carry on with the new machine's ID.
+  function withMachine(v) {
+    if (v.equip !== '__new') return Promise.resolve(v.equip);
+    if (!v.newName) return Promise.reject(new Error('Name the new machine.'));
+    return api('addEquipment', { plant: plant, name: v.newName, type: v.newType }).then(function (r) {
+      // point the pick list at the new machine so a retry (e.g. no signal) doesn't add it twice
+      var sel = sheet.querySelector('select[name=equip]');
+      if (sel) { var o = document.createElement('option'); o.value = r.id; o.textContent = v.newName; sel.appendChild(o); sel.value = r.id; $('#newMachine').hidden = true; }
+      return r.id;
+    });
   }
   function unitSelect(sel) {
     return '<select name="unit">' + UNITS.map(function (u) { return '<option value="' + u[0] + '"' + (u[0] === sel ? ' selected' : '') + '>' + u[1] + '</option>'; }).join('') + '</select>';
@@ -446,6 +543,7 @@
 
   sheet.addEventListener('change', function (ev) {
     var el = ev.target;
+    if (el.name === 'equip' && $('#newMachine')) { $('#newMachine').hidden = el.value !== '__new'; if (el.value === '__new') $('input[name=newName]').focus(); }
     if (el.matches('[data-photo]') && el.files.length) {
       var files = Array.prototype.slice.call(el.files, 0, 8 - pendingPhotos.length);
       if (el.files.length > files.length) toast('Up to 8 photos.', true);
@@ -468,7 +566,7 @@
       '<div class="field"><label>What’s wrong?</label><textarea name="problem" placeholder="Example: water over-batching again, ran to 600 lb"></textarea></div>' +
       photoField(), function (v) {
         if (!v.problem) throw new Error('Say what’s wrong.');
-        return api('reportIssue', { plant: plant, equip: v.equip, problem: v.problem, photo: pendingPhotos[0], photos: pendingPhotos });
+        return withMachine(v).then(function (eqId) { return api('reportIssue', { plant: plant, equip: eqId, problem: v.problem, photo: pendingPhotos[0], photos: pendingPhotos }); });
       });
   }
 
@@ -517,7 +615,8 @@
       '<div class="field"><label>First due <span class="hint">(blank = one interval from today)</span></label><input type="date" name="firstDue"></div>' +
       '<div class="field"><label>Notes <span class="hint">(optional: grease type, part #…)</span></label><input type="text" name="notes"></div>', function (v) {
         if (!v.task) throw new Error('Type what needs doing.');
-        return api('addTask', { plant: plant, equip: v.equip, task: v.task, every: v.every, unit: v.unit, firstDue: v.firstDue, notes: v.notes });
+        return withMachine(v).then(function (eqId) { 
+          return api('addTask', { plant: plant, equip: eqId, task: v.task, every: v.every, unit: v.unit, firstDue: v.firstDue, notes: v.notes }); });
       });
   }
 
@@ -581,7 +680,7 @@
 
   function formEquip(id) {
     var e = id ? equipById(id) : { name: '', type: '', location: '', model: '', serial: '', notes: '' };
-    var types = ['Batch plant', 'Mixer', 'Production', 'Hoist', 'Lifting', 'Mobile', 'Shop', 'Forms', 'Safety', 'Other'];
+    var types = EQUIP_TYPES;
     openSheet('<h3>' + (id ? 'Edit ' + esc(e.name) : 'Add equipment at ' + PLANTS[plant]) + '</h3>' +
       '<div class="field"><label>Name</label><input type="text" name="name" value="' + esc(e.name) + '"></div>' +
       '<div class="field"><label>Type</label><select name="type">' + types.map(function (t) { return '<option' + (t === e.type ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>' +
@@ -678,6 +777,7 @@
       case 'toggleLater': showLater = !showLater; render(); break;
       case 'openEquip': if (equipById(id)) go('equip', id); break;
       case 'openIssue': go('issue', id); break;
+      case 'openHoists': go('hoists'); break;
       case 'unclamp': el.classList.toggle('clamp'); break;
       case 'done': formDone(id); break;
       case 'task': formTaskInfo(id); break;

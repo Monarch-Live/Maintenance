@@ -163,3 +163,4 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 @media (prefers-reduced-motion: reduce) { .splash-gear { animation-duration: 6s; } }
 .consent { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; color: var(--ink); margin: 6px 0 4px; }
 .consent input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: var(--red); }
+.splash.busy { z-index: 60; background: #fff; }

@@ -44,6 +44,7 @@
     <label>Plant <select id="plant"></select></label>
     <label>Sticker size <select id="size">
       <option value="6x10half">6 × 10 label, 2 per label (cut to 6 × 5)</option>
+      <option value="6x10quarter">6 × 10 label, 4 per label (cut to 3 × 5)</option>
       <option value="6x10">6 × 10 label, 1 per label</option>
       <option value="4x6">4 × 6 label</option>
       <option value="letter">Letter paper, one per page</option>
@@ -60,6 +61,7 @@
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
   var SIZES = { // inches: page w/h, qr, number font, cap font, footer font
     '4x6': { w: 4, h: 6, qr: 3.2, hid: 0.9, cap: 0.3, foot: 0.16 },
+    '6x10quarter': { w: 3, h: 5, page: [6, 10], per: 4, qr: 2.3, hid: 0.5, cap: 0.2, foot: 0.11, pad: 0.15 },
     '6x10half': { w: 6, h: 5, page: [6, 10], per: 2, qr: 2.8, hid: 0.6, cap: 0.25, foot: 0.15, pad: 0.2 },
     '6x10': { w: 6, h: 10, qr: 5, hid: 1.5, cap: 0.45, foot: 0.24 },
     'letter': { w: 8.5, h: 11, qr: 5.5, hid: 1.6, cap: 0.5, foot: 0.25 }
@@ -99,20 +101,27 @@
     var z = SIZES[sizeSel.value];
     document.getElementById('sizeCss').textContent =
       '@page { size: ' + (z.page ? z.page[0] + 'in ' + z.page[1] : z.w + 'in ' + z.h) + 'in; margin: 0; }' +
-      (z.per ? '@media print { .label { page-break-after: auto; break-after: auto; } .label:nth-child(' + z.per + 'n) { page-break-after: always; break-after: page; } .label:nth-child(odd) { border-bottom: 1px dashed #999; } }' : '') +
+      // several stickers per label: group them into label-sized pages with light cut lines
+      (z.per ? '.pg { width: ' + z.page[0] + 'in; height: ' + z.page[1] + 'in; display: flex; flex-wrap: wrap; align-content: flex-start; background: #fff; }' +
+        '.pg .label { border: 0; outline: 1px dashed #BBB; outline-offset: -0.5px; page-break-after: auto; break-after: auto; }' +
+        '@media print { .pg { page-break-after: always; break-after: page; } } @media screen { .pg { zoom: 0.55; border: 1px solid #B9B2A8; } .pg .label { zoom: 1; } }' : '') +
       '.label { width: ' + z.w + 'in; height: ' + z.h + 'in; padding: ' + (z.pad || 0.3) + 'in; gap: ' + (z.h * 0.025) + 'in; }' +
       '.label .qr { width: ' + z.qr + 'in; height: ' + z.qr + 'in; }' +
       '.label .hid { font-size: ' + z.hid + 'in; } .label .cap { font-size: ' + z.cap + 'in; }' +
       '.label .foot { font-size: ' + z.foot + 'in; } .label .code { font-size: ' + (z.foot * 0.8) + 'in; }' +
-      '@media screen { .label { zoom: ' + (z.w <= 4 || z.per ? 0.75 : 0.5) + '; } }';
+      (z.per ? '' : '@media screen { .label { zoom: ' + (z.w <= 4 ? 0.75 : 0.5) + '; } }');
     var on = {};
     Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { if (c.checked) on[c.dataset.id] = 1; });
     var L = list().filter(function (e) { return on[e.id]; });
-    box.innerHTML = L.length ? L.map(function (e) {
+    var one = function (e) {
       return '<div class="label"><div class="hid">' + esc(hid(e)) + '</div>' + (cap(e) ? '<div class="cap">' + esc(cap(e)) + '</div>' : '') +
         '<div class="qr">' + qrSvg(base + '?q=' + e.qr) + '</div>' +
         '<div class="foot">Monarch Concrete Products<br>Scan for hoist history and to log service</div><div class="code">' + esc(e.qr) + '</div></div>';
-    }).join('') : '<div class="msg">No hoists picked.</div>';
+    };
+    var html = '';
+    if (z.per) { for (var i = 0; i < L.length; i += z.per) html += '<div class="pg">' + L.slice(i, i + z.per).map(one).join('') + '</div>'; }
+    else html = L.map(one).join('');
+    box.innerHTML = L.length ? html : '<div class="msg">No hoists picked.</div>';
   }
   plantSel.onchange = function () { picks(); draw(); };
   sizeSel.onchange = function () { try { localStorage.setItem('monarch_label_size', sizeSel.value); } catch (e) {} draw(); };

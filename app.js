@@ -47,14 +47,18 @@
   function full(s) { if (!isYmd(s)) return s || ''; var p = s.split('-'); return (+p[1]) + '/' + (+p[2]) + '/' + p[0].slice(2); }
   function localToday() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
+  // How many days ahead a task shows as "Due soon": the Settings number, but never more than
+  // about a third of the task's own interval (so a weekly task just done doesn't stay on the list).
+  function soonWindow(t) {
+    var per = { days: 1, workdays: 1, weeks: 7, months: 30, years: 365 }[t.unit] || 30;
+    return Math.min(D.dueSoonDays, Math.round(per * (+t.every || 1) / 3));
+  }
   function taskState(t) {
-    if (!isYmd(t.nextDue)) return { cls: 'ok', text: 'No due date', n: 9999 };
-    var n = days(D.today, t.nextDue);
-    if (n < 0) return { cls: 'overdue', text: (-n) + (n === -1 ? ' day' : ' days') + ' overdue', n: n };
-    if (n === 0) return { cls: 'soon', text: 'Due today', n: n };
-    if (n === 1) return { cls: 'soon', text: 'Due tomorrow', n: n };
-    if (n <= D.dueSoonDays) return { cls: 'soon', text: 'Due ' + pretty(t.nextDue), n: n };
-    return { cls: 'ok', text: 'Due ' + pretty(t.nextDue), n: n };
+    if (!isYmd(t.nextDue)) return { cls: 'ok', text: 'No due date', n: 9999, soon: false };
+    var n = days(D.today, t.nextDue), soon = n >= 0 && n <= soonWindow(t);
+    var text = n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : 'Due ' + pretty(t.nextDue);
+    if (n < 0) return { cls: 'overdue', text: (-n) + (n === -1 ? ' day' : ' days') + ' overdue', n: n, soon: false };
+    return { cls: soon ? 'soon' : 'ok', text: text, n: n, soon: soon };
   }
   function everyText(t) {
     var u = { days: 'day', workdays: 'workday', weeks: 'week', months: 'month', years: 'year' }[t.unit] || t.unit;
@@ -167,13 +171,13 @@
   function todoPage() {
     var ts = tasksHere().slice().sort(function (a, b) { return taskState(a).n - taskState(b).n; });
     var over = ts.filter(function (t) { return taskState(t).n < 0; });
-    var soon = ts.filter(function (t) { var n = taskState(t).n; return n >= 0 && n <= D.dueSoonDays; });
-    var later = ts.filter(function (t) { return taskState(t).n > D.dueSoonDays; });
+    var soon = ts.filter(function (t) { return taskState(t).soon; });
+    var later = ts.filter(function (t) { var st = taskState(t); return st.n >= 0 && !st.soon; });
     var h = '<div class="sub">Hi ' + esc(D.user.name) + ' · ' + PLANTS[plant] + '</div>';
     h += '<button class="btn btn-outline big-report" data-act="report" style="margin-top:12px">⚠ Report a problem</button>';
     if (over.length) h += '<h2 class="red">Overdue <span class="count">' + over.length + '</span></h2><div class="card">' + over.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
     if (soon.length) h += '<h2 class="amber">Due soon <span class="count">' + soon.length + '</span></h2><div class="card">' + soon.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
-    if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing due in the next ' + D.dueSoonDays + ' days</div>';
+    if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing due soon</div>';
     var open = openIssuesHere();
     if (open.length) {
       h += '<h2>Open problems <span class="count">' + open.length + '</span></h2><div class="card">' + open.slice(0, 3).map(issueRow).join('') + '</div>';

@@ -165,6 +165,21 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 .consent input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: var(--red); }
 .splash.busy { z-index: 60; background: #fff; }
 
+/* ---------- inventory */
+.qty { flex: none; min-width: 40px; height: 32px; line-height: 32px; padding: 0 8px; border-radius: 8px; text-align: center; font-weight: 800;
+  background: var(--green-soft); color: var(--green); font-size: 16px; }
+.qty.low { background: var(--red-soft); color: var(--red); }
+.qty.none { background: var(--tan-soft); color: #B9B0A6; }
+.chips { display: flex; gap: 6px; overflow-x: auto; margin: 12px 0 0; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.chip { flex: none; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 8px 14px; font-weight: 650; font-size: 14px; min-height: 40px; }
+.chip span { color: var(--muted); font-weight: 500; }
+.chip.on { background: var(--red); border-color: var(--red); color: #fff; } .chip.on span { color: #F5DCC0; }
+.order-box { border-radius: 10px; padding: 10px 12px; font-weight: 650; font-size: 14px; margin: 10px 0; }
+.order-box.red { background: var(--red-soft); color: var(--red); } .order-box.amber { background: var(--amber-soft); color: var(--amber); }
+.stepper { display: flex; gap: 8px; } .stepper input { flex: 1; text-align: center; font-weight: 700; }
+.stepper .btn { flex: none; width: 56px; font-size: 24px; padding: 0; }
+.tabs button { font-size: 12px; }
+
 /* assigned tasks (Mark 11/29) */
 .who { display: inline-block; background: #EFE7DC; color: #5B4A38; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 700; margin-left: 2px; white-space: nowrap; }
 .who.me { background: var(--red); color: #fff; }

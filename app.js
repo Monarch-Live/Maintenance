@@ -19,6 +19,7 @@
   var stack = [];               // detail pages: {kind:'equip'|'issue', id}
   var search = '';
   var showLater = false;
+  var mineOnly = store('monarch_mine') === '1';
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
   var UNITS = [['days', 'day(s)'], ['workdays', 'workday(s) Mon-Sat'], ['weeks', 'week(s)'], ['months', 'month(s)'], ['years', 'year(s)']];
 
@@ -139,6 +140,16 @@
   function byLabel(a, b) { return sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true }); }
   function inPlant(x) { return x.plant === plant; }
   function tasksHere() { return D.tasks.filter(inPlant); }
+  // Assigned tasks (Mark 11/29): blank = anyone at the plant. A name = everyone sees it, only that person (or an owner) checks it off.
+  function sameName(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
+  function isMine(t) { return !!t.assigned && sameName(t.assigned, D.user.name); }
+  function canDo(t) { return !t.assigned || D.user.owner || isMine(t); }
+  function peopleSelect(sel, forPlant) {
+    var ppl = (D.people || []).filter(function (u) { return u.plants.indexOf(forPlant) >= 0; });
+    if (sel && !ppl.some(function (u) { return sameName(u.name, sel); })) ppl = ppl.concat([{ name: sel }]);
+    return '<select name="assigned"><option value="">Anyone at the plant</option>' + ppl.map(function (u) {
+      return '<option value="' + esc(u.name) + '"' + (sameName(u.name, sel) ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select>';
+  }
   function openIssuesHere() { return D.issues.filter(function (x) { return inPlant(x) && x.status !== 'Closed'; }); }
 
   // ------------------------------------------------------------ rendering
@@ -220,20 +231,27 @@
       '<button class="main" style="background:none;border:0;padding:0;text-align:left" data-act="task" data-id="' + esc(t.id) + '">' +
       '<div class="title">' + esc(t.task) + '</div>' +
       '<div class="meta">' + (showEquip ? esc(equipName(t.equip)) + ' · ' : '') + '<span class="when ' + st.cls + '">' + st.text + '</span>' +
-      (t.lastDone ? ' · last ' + short(t.lastDone) + (t.lastBy ? ' ' + esc(t.lastBy) : '') : '') + '</div></button>' +
-      '<button class="check" aria-label="Mark done" data-act="done" data-id="' + esc(t.id) + '">&#x2713;</button></div>';
+      (t.lastDone ? ' · last ' + short(t.lastDone) + (t.lastBy ? ' ' + esc(t.lastBy) : '') : '') +
+      (t.assigned ? ' <span class="who' + (isMine(t) ? ' me' : '') + '">' + (isMine(t) ? 'You' : esc(t.assigned)) + '</span>' : '') + '</div></button>' +
+      (canDo(t) ? '<button class="check" aria-label="Mark done" data-act="done" data-id="' + esc(t.id) + '">&#x2713;</button>'
+                : '<button class="locked" data-act="task" data-id="' + esc(t.id) + '">Assigned to<br>' + esc(t.assigned) + '</button>') + '</div>';
   }
 
   function todoPage() {
-    var ts = tasksHere().slice().sort(function (a, b) { return taskState(a).n - taskState(b).n; });
+    var all = tasksHere(), mineCount = all.filter(isMine).length;
+    var useMine = mineOnly && mineCount > 0; // the "Mine" filter only shows for people who have an assigned task here
+    var ts = all.filter(function (t) { return !useMine || isMine(t); }).sort(function (a, b) {
+      return (isMine(b) - isMine(a)) || (taskState(a).n - taskState(b).n); });
     var over = ts.filter(function (t) { return taskState(t).n < 0; });
     var soon = ts.filter(function (t) { return taskState(t).soon; });
     var later = ts.filter(function (t) { var st = taskState(t); return st.n >= 0 && !st.soon; });
     var h = '<div class="sub">Hi ' + esc(D.user.name) + ' · ' + PLANTS[plant] + '</div>';
     h += '<button class="btn btn-outline big-report" data-act="report" style="margin-top:12px">⚠ Report a problem</button>';
+    if (mineCount) h += '<div class="chips mine-chips"><button class="chip' + (useMine ? '' : ' on') + '" data-act="mine" data-id="0">Everything</button>' +
+      '<button class="chip' + (useMine ? ' on' : '') + '" data-act="mine" data-id="1">Mine <span>' + mineCount + '</span></button></div>';
     if (over.length) h += '<h2 class="red">Overdue <span class="count">' + over.length + '</span></h2><div class="card">' + over.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
     if (soon.length) h += '<h2 class="amber">Due soon <span class="count">' + soon.length + '</span></h2><div class="card">' + soon.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
-    if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing due soon</div>';
+    if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing ' + (useMine ? 'of yours ' : '') + 'due soon</div>';
     var open = openIssuesHere();
     if (open.length) {
       h += '<h2>Open problems <span class="count">' + open.length + '</span></h2><div class="card">' + open.slice(0, 3).map(issueRow).join('') + '</div>';
@@ -682,7 +700,9 @@
     var st = taskState(t);
     var h = '<h3>' + esc(t.task) + '</h3><div class="sub">' + esc(equipName(t.equip)) + '</div>' +
       '<dl class="facts"><dt>How often</dt><dd>' + everyText(t) + '</dd><dt>Next due</dt><dd><span class="when ' + st.cls + '">' + pretty(t.nextDue) + ' (' + st.text + ')</span></dd>' +
-      '<dt>Last done</dt><dd>' + (t.lastDone ? full(t.lastDone) + ' ' + esc(t.lastBy || '') : 'Not yet') + '</dd></dl>' +
+      '<dt>Last done</dt><dd>' + (t.lastDone ? full(t.lastDone) + ' ' + esc(t.lastBy || '') : 'Not yet') + '</dd>' +
+      (t.assigned ? '<dt>Assigned to</dt><dd>' + (isMine(t) ? 'You' : esc(t.assigned)) + '</dd>' : '') + '</dl>' +
+      (!canDo(t) ? '<div class="assigned-note">Assigned to ' + esc(t.assigned) + '. Only ' + esc(t.assigned) + ' can check this one off. You can still add a note.</div>' : '') +
       (t.notes ? '<div class="notes">' + linkify(t.notes) + '</div>' : '');
     if (D.user.owner) {
       h += '<h3 style="margin-top:18px;font-size:16px">Edit this task\u2019s parameters</h3>' +
@@ -690,6 +710,7 @@
         '<div class="field"><label>Task</label><input type="text" name="task" value="' + esc(t.task) + '"></div>' +
         '<div class="field"><label>How often</label><div class="inline"><input type="number" min="1" name="every" value="' + esc(t.every) + '">' + unitSelect(t.unit) + '</div></div>' +
         '<div class="field"><label>Next due</label><input type="date" name="nextDue" value="' + esc(t.nextDue) + '"></div>' +
+        (D.assign ? '<div class="field"><label>Assigned to <span class="hint">(only they can check it off; everyone still sees it)</span></label>' + peopleSelect(t.assigned, t.plant) + '</div>' : '') +
         '<div class="field"><label>Notes</label><textarea name="notes">' + esc(t.notes || '') + '</textarea></div>' +
         '<button type="button" class="link" data-act="removeTask" data-id="' + esc(t.id) + '">Remove this task</button>';
     } else if (D.taskNotes) { // Mark 11/28: staff can add a dated note, not change or remove notes
@@ -699,9 +720,12 @@
     }
     openSheet(h, function (v) {
       if (!D.user.owner) return null;
-      return api('editTask', { taskId: taskId, task: v.task, every: v.every, unit: v.unit, nextDue: v.nextDue, notes: v.notes });
+      var p = { taskId: taskId, task: v.task, every: v.every, unit: v.unit, nextDue: v.nextDue, notes: v.notes };
+      if (D.assign) p.assigned = v.assigned;
+      return api('editTask', p);
     });
-    if (!D.user.owner) { $('#saveBtn').textContent = 'Mark done'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
+    if (!canDo(t)) { $('#saveBtn').hidden = true; $('[data-act=cancel]', sheet).textContent = 'Close'; }
+    else if (!D.user.owner) { $('#saveBtn').textContent = 'Mark done'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
       $('form', sheet).onsubmit = function (ev) { ev.preventDefault(); formDone(taskId); }; }
   }
 
@@ -723,10 +747,11 @@
       '<div class="field"><label>Which machine?</label>' + equipSelect(equip, true) + '</div>' +
       '<div class="field"><label>How often?</label><div class="inline"><input type="number" min="1" name="every" value="1">' + unitSelect('months') + '</div></div>' +
       '<div class="field"><label>First due <span class="hint">(blank = one interval from today)</span></label><input type="date" name="firstDue"></div>' +
+      (D.user.owner && D.assign ? '<div class="field"><label>Assigned to <span class="hint">(blank = anyone at the plant)</span></label>' + peopleSelect('', plant) + '</div>' : '') +
       '<div class="field"><label>Notes <span class="hint">(optional: grease type, part #…)</span></label><input type="text" name="notes"></div>', function (v) {
         if (!v.task) throw new Error('Type what needs doing.');
         return withMachine(v).then(function (eqId) { 
-          return api('addTask', { plant: plant, equip: eqId, task: v.task, every: v.every, unit: v.unit, firstDue: v.firstDue, notes: v.notes }); });
+          return api('addTask', { plant: plant, equip: eqId, task: v.task, every: v.every, unit: v.unit, firstDue: v.firstDue, notes: v.notes, assigned: v.assigned || '' }); });
       });
   }
 
@@ -885,6 +910,7 @@
       case 'rmPhoto': pendingPhotos.splice(+el.dataset.i, 1); renderPrevs(); break;
       case 'back': stack.pop(); render(); break;
       case 'toggleLater': showLater = !showLater; render(); break;
+      case 'mine': mineOnly = id === '1'; store('monarch_mine', mineOnly ? '1' : '0'); render(); break;
       case 'openEquip': if (equipById(id)) go('equip', id); break;
       case 'openIssue': go('issue', id); break;
       case 'openHoists': go('hoists'); break;

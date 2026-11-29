@@ -86,6 +86,38 @@
     return 'Every ' + t.every + ' ' + u + 's';
   }
 
+  // Short "how often" for list rows (Ed's notes 11/29): "Grease rebar cutter · Weekly · Due Sat 12/5"
+  function freqText(t) {
+    var e = +t.every || 1, u = t.unit;
+    if (u === 'workdays') return e === 1 ? 'Every workday' : 'Every ' + e + ' workdays';
+    if (e === 1) return { days: 'Daily', weeks: 'Weekly', months: 'Monthly', years: 'Yearly' }[u] || everyText(t);
+    if (u === 'months' && e === 3) return 'Quarterly';
+    if (u === 'months' && e === 6) return 'Twice a year';
+    if (u === 'months' && e === 12) return 'Yearly';
+    return everyText(t);
+  }
+  // Areas group the To-do list. The Sheet's Area column wins; blank = from the equipment type.
+  var AREA_ORDER = ['Mixer', 'Hoists', 'Batch Plant', 'Forms', 'Safety', 'Shop & yard'];
+  var AREA_BY_TYPE = { 'Mixer': 'Mixer', 'Hoist': 'Hoists', 'Lifting': 'Hoists', 'Batch plant': 'Batch Plant', 'Forms': 'Forms', 'Safety': 'Safety' };
+  function taskArea(t) {
+    if (t.area) return t.area;
+    var e = D.equipment.find(function (x) { return x.id === t.equip; });
+    return (e && AREA_BY_TYPE[e.type]) || 'Shop & yard';
+  }
+  function areaRank(a) { var list = D.areas || AREA_ORDER, i = list.indexOf(a); return i < 0 ? 99 : i; }
+  function byArea(a, b) {
+    var x = taskArea(a), y = taskArea(b);
+    return (areaRank(x) - areaRank(y)) || x.localeCompare(y) || (taskState(a).n - taskState(b).n) || String(a.task).localeCompare(String(b.task));
+  }
+  // One card per section, tasks grouped by area with a small label when the area changes
+  function taskCard(list) {
+    var last = null, multi = list.some(function (t) { return taskArea(t) !== taskArea(list[0]); }) || list.length > 2;
+    return '<div class="card">' + list.slice().sort(byArea).map(function (t) {
+      var a = taskArea(t), lab = multi && a !== last ? '<div class="area-h">' + esc(a) + '</div>' : '';
+      last = a; return lab + taskRow(t, true);
+    }).join('') + '</div>';
+  }
+
   // ------------------------------------------------------------ data access
   function api(action, payload) {
     if (!API) return Promise.reject(new Error('The app is not connected to the Google Sheet yet.'));
@@ -244,7 +276,7 @@
     var st = taskState(t);
     return '<div class="row ' + (st.cls === 'ok' ? '' : st.cls) + '">' +
       '<button class="main" style="background:none;border:0;padding:0;text-align:left" data-act="task" data-id="' + esc(t.id) + '">' +
-      '<div class="title">' + esc(t.task) + '</div>' +
+      '<div class="title">' + esc(t.task) + ' <span class="freq">· ' + freqText(t) + '</span></div>' +
       '<div class="meta">' + (showEquip ? esc(equipName(t.equip)) + ' · ' : '') + '<span class="when ' + st.cls + '">' + st.text + '</span>' +
       (t.lastDone ? ' · last ' + short(t.lastDone) + (t.lastBy ? ' ' + esc(t.lastBy) : '') : '') +
       (t.assigned ? ' <span class="who' + (isMine(t) ? ' me' : '') + '">' + (isMine(t) ? 'You' : esc(t.assigned)) + '</span>' : '') + '</div></button>' +
@@ -255,8 +287,7 @@
   function todoPage() {
     var all = tasksHere(), mineCount = all.filter(isMine).length;
     var useMine = mineOnly && mineCount > 0; // the "Mine" filter only shows for people who have an assigned task here
-    var ts = all.filter(function (t) { return !useMine || isMine(t); }).sort(function (a, b) {
-      return (isMine(b) - isMine(a)) || (taskState(a).n - taskState(b).n); });
+    var ts = all.filter(function (t) { return !useMine || isMine(t); });
     var over = ts.filter(function (t) { return taskState(t).n < 0; });
     var soon = ts.filter(function (t) { return taskState(t).soon; });
     var later = ts.filter(function (t) { var st = taskState(t); return st.n >= 0 && !st.soon; });
@@ -264,8 +295,8 @@
     h += '<button class="btn btn-outline big-report" data-act="report" style="margin-top:12px">⚠ Report a problem</button>';
     if (mineCount) h += '<div class="chips mine-chips"><button class="chip' + (useMine ? '' : ' on') + '" data-act="mine" data-id="0">Everything</button>' +
       '<button class="chip' + (useMine ? ' on' : '') + '" data-act="mine" data-id="1">Mine <span>' + mineCount + '</span></button></div>';
-    if (over.length) h += '<h2 class="red">Overdue <span class="count">' + over.length + '</span></h2><div class="card">' + over.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
-    if (soon.length) h += '<h2 class="amber">Due soon <span class="count">' + soon.length + '</span></h2><div class="card">' + soon.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
+    if (over.length) h += '<h2 class="red">Overdue <span class="count">' + over.length + '</span></h2>' + taskCard(over);
+    if (soon.length) h += '<h2 class="amber">Due soon <span class="count">' + soon.length + '</span></h2>' + taskCard(soon);
     if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing ' + (useMine ? 'of yours due ' + untilText(later) : 'due soon') + '</div>';
     var open = openIssuesHere();
     if (open.length) {
@@ -273,7 +304,7 @@
       if (open.length > 3) h += '<button class="link" data-tab-go="problems">See all ' + open.length + ' open problems ›</button>';
     }
     h += '<h2>Later <span class="count">' + later.length + '</span></h2>';
-    if (showLater) h += '<div class="card">' + later.map(function (t) { return taskRow(t, true); }).join('') + '</div>' +
+    if (showLater) h += taskCard(later) +
       '<button class="link" data-act="toggleLater">Hide</button>';
     else h += '<button class="link" data-act="toggleLater">Show everything coming up ›</button>';
     h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addTask">+ Add a recurring task</button></div>';
@@ -961,6 +992,9 @@
         '<div class="field"><label>Task</label><input type="text" name="task" value="' + esc(t.task) + '"></div>' +
         '<div class="field"><label>How often</label><div class="inline"><input type="number" min="1" name="every" value="' + esc(t.every) + '">' + unitSelect(t.unit) + '</div></div>' +
         '<div class="field"><label>Next due</label><input type="date" name="nextDue" value="' + esc(t.nextDue) + '"></div>' +
+        (D.areas ? '<div class="field"><label>Area <span class="hint">(groups the To-do list)</span></label><select name="area">' +
+          (D.areas.indexOf(taskArea(t)) < 0 ? D.areas.concat([taskArea(t)]) : D.areas).map(function (a) {
+            return '<option' + (a === taskArea(t) ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select></div>' : '') +
         (D.assign ? '<div class="field"><label>Assigned to <span class="hint">(only they can check it off; everyone still sees it)</span></label>' + peopleSelect(t.assigned, t.plant) + '</div>' : '') +
         '<div class="field"><label>Notes</label><textarea name="notes">' + esc(t.notes || '') + '</textarea></div>' +
         '<button type="button" class="link" data-act="removeTask" data-id="' + esc(t.id) + '">Remove this task</button>';
@@ -973,6 +1007,7 @@
       if (!D.user.owner) return null;
       var p = { taskId: taskId, task: v.task, every: v.every, unit: v.unit, nextDue: v.nextDue, notes: v.notes };
       if (D.assign) p.assigned = v.assigned;
+      if (D.areas) p.area = v.area;
       return api('editTask', p);
     });
     if (!canDo(t)) { $('#saveBtn').hidden = true; $('[data-act=cancel]', sheet).textContent = 'Close'; }

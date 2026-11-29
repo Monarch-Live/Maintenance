@@ -67,6 +67,9 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 .row:first-child { border-top: 0; }
 .row .main { flex: 1; min-width: 0; }
 .row .title { font-weight: 650; overflow-wrap: anywhere; }
+.row .title .freq { font-weight: 500; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.area-h { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--tan); padding: 10px 14px 2px; border-top: 1px solid var(--line); }
+.card > .area-h:first-child { border-top: 0; }
 .row .meta { color: var(--muted); font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
 .row.overdue { box-shadow: inset 4px 0 0 var(--red); }
 .row.soon { box-shadow: inset 4px 0 0 var(--amber); }

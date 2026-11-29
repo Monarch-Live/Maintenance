@@ -19,7 +19,8 @@
   var stack = [];               // detail pages: {kind:'equip'|'issue', id}
   var search = '';
   var invSearch = '';
-  var invCat = store('monarch_invcat') || 'Spare parts';
+  var invOpen = {}; // category sections the person has opened (Mark 11/29: collapsible)
+  try { invOpen = JSON.parse(store('monarch_invopen') || '{}') || {}; } catch (e) { invOpen = {}; }
   var showLater = false;
   var mineOnly = store('monarch_mine') === '1';
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
@@ -66,6 +67,16 @@
     var text = n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : 'Due ' + pretty(t.nextDue);
     if (n < 0) return { cls: 'overdue', text: (-n) + (n === -1 ? ' day' : ' days') + ' overdue', n: n, soon: false };
     return { cls: soon ? 'soon' : 'ok', text: text, n: n, soon: soon };
+  }
+  // "for 4 weeks" / "for 3 months": how long until the next task in the list is due (Mark 11/29, Mine filter)
+  function untilText(list) {
+    var n = list.reduce(function (m, t) { var d = taskState(t).n; return d >= 0 && d < m ? d : m; }, 9999);
+    if (n >= 9999) return 'right now';
+    var plural = function (x, u) { return x + ' ' + u + (x === 1 ? '' : 's'); };
+    if (n < 14) return 'for ' + plural(n, 'day');
+    if (n < 60) return 'for ' + plural(Math.floor(n / 7), 'week');
+    if (n < 730) return 'for ' + plural(Math.floor(n / 30.4), 'month');
+    return 'for ' + plural(Math.floor(n / 365), 'year');
   }
   function everyText(t) {
     var u = { days: 'day', workdays: 'workday', weeks: 'week', months: 'month', years: 'year' }[t.unit] || t.unit;
@@ -255,7 +266,7 @@
       '<button class="chip' + (useMine ? ' on' : '') + '" data-act="mine" data-id="1">Mine <span>' + mineCount + '</span></button></div>';
     if (over.length) h += '<h2 class="red">Overdue <span class="count">' + over.length + '</span></h2><div class="card">' + over.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
     if (soon.length) h += '<h2 class="amber">Due soon <span class="count">' + soon.length + '</span></h2><div class="card">' + soon.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
-    if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing ' + (useMine ? 'of yours ' : '') + 'due soon</div>';
+    if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing ' + (useMine ? 'of yours due ' + untilText(later) : 'due soon') + '</div>';
     var open = openIssuesHere();
     if (open.length) {
       h += '<h2>Open problems <span class="count">' + open.length + '</span></h2><div class="card">' + open.slice(0, 3).map(issueRow).join('') + '</div>';
@@ -337,7 +348,7 @@
         [5, 4, 3, 2, 1].forEach(function (p) { slots.push({ pos: 'R' + r + '-P' + p, x: px[p], y: ry[r] }); });
       });
       [5, 4, 3, 2, 1].forEach(function (p) { g += txt(px[p], 254, 'Pos ' + p, 'middle', 9); });
-      g += rail(10, 140, 285) + txt(146, 289, 'Rail #5 (Cage Room)', 'start', 10);
+      g += rail(10, 140, 285) + txt(86, 307, 'Rail #5 (Cage Room)', 'middle', 9);
       slots.push({ pos: 'R5-P1', x: 96, y: 285 });
       return { w: 410, h: 320, g: g, slots: slots };
     })(),
@@ -577,7 +588,13 @@
   function openOrderFor(p) { return ordersHere().find(function (o) { return isOpen(o) && o.partId === p.id; }); }
   function byItem(a, b) { return String(a.item).localeCompare(String(b.item), undefined, { numeric: true }); }
   function partText(p) { return [p.item, p.part, p.supplier, p.notes, p.cat, p.equip ? equipName(p.equip) : ''].join(' '); }
-  function catOf(p) { return INV_CATS.indexOf(p.cat) >= 0 ? p.cat : 'Other'; }
+  function catOf(p) { return String(p.cat || '').trim() || 'Other'; }
+  // Mark's three first, then any category typed in the Sheet, A-Z
+  function catList(parts) {
+    var cats = INV_CATS.slice();
+    parts.forEach(function (p) { if (cats.indexOf(catOf(p)) < 0) cats.push(catOf(p)); });
+    return INV_CATS.concat(cats.slice(INV_CATS.length).sort());
+  }
   // Red list (badge): low with nothing ordered yet, plus requests nobody has ordered.
   function needsOrder() {
     var out = [];
@@ -640,20 +657,21 @@
       var hits = all.filter(function (p) { var t = partText(p).toLowerCase(); return words.every(function (w) { return t.indexOf(w) >= 0; }); }).sort(byItem);
       h += hits.length ? '<div class="card" style="margin-top:10px">' + hits.slice(0, 80).map(partRow).join('') + '</div>' : '<div class="empty">Nothing found for “' + esc(invSearch) + '”.</div>';
     } else {
-      var cats = INV_CATS.concat(['Other']);
-      h += '<div class="chips">' + cats.map(function (c) {
-        var n = all.filter(function (p) { return catOf(p) === c; }).length;
-        return '<button class="chip' + (c === invCat ? ' on' : '') + '" data-act="invCat" data-cat="' + esc(c) + '">' + esc(c) + ' <span>' + n + '</span></button>';
-      }).join('') + '</div>';
-      var list = all.filter(function (p) { return catOf(p) === invCat; });
-      var groups = {};
-      list.forEach(function (p) { var g = p.equip ? equipName(p.equip) : 'General'; (groups[g] = groups[g] || []).push(p); });
-      var names = Object.keys(groups).sort(function (a, b) { return (a === 'General') - (b === 'General') || a.localeCompare(b); });
-      if (!list.length) h += '<div class="sub" style="margin-top:12px">Nothing here yet.</div>';
-      names.forEach(function (g) {
-        // counted items first, so the shelf stock is easy to find
-        var ps = groups[g].sort(function (a, b) { return (stockOf(a).on === null) - (stockOf(b).on === null) || byItem(a, b); });
-        h += '<div class="group-h">' + esc(g) + '</div><div class="card">' + ps.map(partRow).join('') + '</div>';
+      catList(all).forEach(function (c) {
+        var list = all.filter(function (p) { return catOf(p) === c; });
+        if (!list.length && INV_CATS.indexOf(c) < 0) return;
+        var open = !!invOpen[c], low = list.filter(isLowP).length;
+        h += '<button class="cat-h' + (open ? ' open' : '') + '" data-act="invCat" data-cat="' + esc(c) + '" aria-expanded="' + open + '"><span class="tri">' + (open ? '▾' : '▸') + '</span>' +
+          '<span class="cat-name">' + esc(c) + '</span><span class="count">' + list.length + '</span>' + (low ? '<span class="pill red">' + low + ' low</span>' : '') + '</button>';
+        if (!open) return;
+        var groups = {};
+        list.forEach(function (p) { var g = p.equip ? equipName(p.equip) : 'General'; (groups[g] = groups[g] || []).push(p); });
+        Object.keys(groups).sort(function (a, b) { return (a === 'General') - (b === 'General') || a.localeCompare(b); }).forEach(function (g) {
+          // counted items first, so the shelf stock is easy to find
+          var ps = groups[g].sort(function (a, b) { return (stockOf(a).on === null) - (stockOf(b).on === null) || byItem(a, b); });
+          h += '<div class="group-h">' + esc(g) + '</div><div class="card">' + ps.map(partRow).join('') + '</div>';
+        });
+        h += '<button class="link" data-act="addPart" data-cat="' + esc(c) + '">+ Add to ' + esc(c) + ' ›</button>';
       });
     }
     h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addPart">+ Add a part or supply</button></div>';
@@ -743,9 +761,9 @@
     $('#saveBtn').textContent = 'Received'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
   }
 
-  function formPartEdit(id, equip) {
-    var p = id ? partById(id) : { item: '', part: '', cat: invCat === 'Other' ? 'Spare parts' : invCat, supplier: '', equip: equip || '', notes: '' };
-    var cats = INV_CATS.slice(); (D.parts || []).forEach(function (x) { if (x.cat && cats.indexOf(x.cat) < 0) cats.push(x.cat); });
+  function formPartEdit(id, equip, cat) {
+    var p = id ? partById(id) : { item: '', part: '', cat: cat || 'Spare parts', supplier: '', equip: equip || '', notes: '' };
+    var cats = catList(D.parts || []); if (cats.indexOf(p.cat) < 0) cats.push(p.cat);
     var h = '<h3>' + (id ? 'Edit part' : 'Add a part or supply') + '</h3><div class="sub">' + PLANTS[plant] + '</div>' +
       '<div class="field"><label>What is it?</label><input type="text" name="item" value="' + esc(p.item) + '" placeholder="Example: Hoist pendant, 6-button"></div>' +
       '<div class="field"><label>Part # <span class="hint">(optional)</span></label><input type="text" name="part" value="' + esc(p.part || '') + '"></div>' +
@@ -755,7 +773,7 @@
       '<div class="field"><label>Notes <span class="hint">(optional)</span></label><input type="text" name="notes" value="' + esc(p.notes || '') + '"></div>';
     if (!id) h += '<div class="field"><label>How many on the shelf? <span class="hint">(blank = don’t count it)</span></label><div class="inline">' +
       '<input type="number" inputmode="numeric" min="0" step="any" name="count" placeholder="On hand"><input type="number" inputmode="numeric" min="0" step="any" name="min" placeholder="Reorder at"></div></div>' +
-      (D.user.plants.length > 1 ? '<div class="field"><label><input type="checkbox" name="both" value="1" id="bothBox"> Both plants use it (each keeps its own count)</label></div>' : '');
+      (D.user.plants.length > 1 ? '<div class="field"><label><input type="checkbox" name="both" value="1" id="bothBox"> Add it to the other plant’s list too</label></div>' : '');
     openSheet(h, function (v) {
       if (!v.item) throw new Error('Say what the part is.');
       return withMachine(v).then(function (eqId) {
@@ -1167,7 +1185,9 @@
       case 'reopen': formReopen(id); break;
       case 'part': formPart(id); break;
       case 'order': formOrderInfo(id); break;
-      case 'invCat': invCat = el.dataset.cat; store('monarch_invcat', invCat); render(); break;
+      case 'invCat':
+        if (invOpen[el.dataset.cat]) delete invOpen[el.dataset.cat]; else invOpen[el.dataset.cat] = 1;
+        store('monarch_invopen', JSON.stringify(invOpen)); render(); break;
       case 'flagLow': formRequest(null); break;
       case 'invRequest': formRequest(id); break;
       case 'invOrdered': formOrdered(id, el.dataset.order); break;
@@ -1178,7 +1198,7 @@
         }
         break;
       case 'editPart': formPartEdit(id, null); break;
-      case 'addPart': formPartEdit(null, eq || ''); break;
+      case 'addPart': formPartEdit(null, eq || '', el.dataset.cat); break;
       case 'step':
         var ci = sheet.querySelector('input[name=count]');
         if (ci) ci.value = Math.max(0, (Number(ci.value) || 0) + Number(el.dataset.d));

@@ -67,6 +67,16 @@
     if (n < 0) return { cls: 'overdue', text: (-n) + (n === -1 ? ' day' : ' days') + ' overdue', n: n, soon: false };
     return { cls: soon ? 'soon' : 'ok', text: text, n: n, soon: soon };
   }
+  // "for 4 weeks" / "for 3 months": how long until the next task in the list is due (Mark 11/29, Mine filter)
+  function untilText(list) {
+    var n = list.reduce(function (m, t) { var d = taskState(t).n; return d >= 0 && d < m ? d : m; }, 9999);
+    if (n >= 9999) return 'right now';
+    var plural = function (x, u) { return x + ' ' + u + (x === 1 ? '' : 's'); };
+    if (n < 14) return 'for ' + plural(n, 'day');
+    if (n < 60) return 'for ' + plural(Math.floor(n / 7), 'week');
+    if (n < 730) return 'for ' + plural(Math.floor(n / 30.4), 'month');
+    return 'for ' + plural(Math.floor(n / 365), 'year');
+  }
   function everyText(t) {
     var u = { days: 'day', workdays: 'workday', weeks: 'week', months: 'month', years: 'year' }[t.unit] || t.unit;
     if (+t.every === 1) return u === 'workday' ? 'Every workday' : 'Every ' + u;
@@ -255,7 +265,7 @@
       '<button class="chip' + (useMine ? ' on' : '') + '" data-act="mine" data-id="1">Mine <span>' + mineCount + '</span></button></div>';
     if (over.length) h += '<h2 class="red">Overdue <span class="count">' + over.length + '</span></h2><div class="card">' + over.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
     if (soon.length) h += '<h2 class="amber">Due soon <span class="count">' + soon.length + '</span></h2><div class="card">' + soon.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
-    if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing ' + (useMine ? 'of yours ' : '') + 'due soon</div>';
+    if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing ' + (useMine ? 'of yours due ' + untilText(later) : 'due soon') + '</div>';
     var open = openIssuesHere();
     if (open.length) {
       h += '<h2>Open problems <span class="count">' + open.length + '</span></h2><div class="card">' + open.slice(0, 3).map(issueRow).join('') + '</div>';
@@ -337,7 +347,7 @@
         [5, 4, 3, 2, 1].forEach(function (p) { slots.push({ pos: 'R' + r + '-P' + p, x: px[p], y: ry[r] }); });
       });
       [5, 4, 3, 2, 1].forEach(function (p) { g += txt(px[p], 254, 'Pos ' + p, 'middle', 9); });
-      g += rail(10, 140, 285) + txt(146, 289, 'Rail #5 (Cage Room)', 'start', 10);
+      g += rail(10, 140, 285) + txt(86, 307, 'Rail #5 (Cage Room)', 'middle', 9);
       slots.push({ pos: 'R5-P1', x: 96, y: 285 });
       return { w: 410, h: 320, g: g, slots: slots };
     })(),

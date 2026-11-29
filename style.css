@@ -179,3 +179,13 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 .stepper { display: flex; gap: 8px; } .stepper input { flex: 1; text-align: center; font-weight: 700; }
 .stepper .btn { flex: none; width: 56px; font-size: 24px; padding: 0; }
 .tabs button { font-size: 12px; }
+
+/* assigned tasks (Mark 11/29) */
+.who { display: inline-block; background: #EFE7DC; color: #5B4A38; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 700; margin-left: 2px; white-space: nowrap; }
+.who.me { background: var(--red); color: #fff; }
+.locked { flex: none; width: 76px; min-height: 52px; border: 0; background: none; color: var(--muted); font-size: 11.5px; line-height: 1.25; text-align: center; padding: 0; overflow-wrap: anywhere; }
+.assigned-note { background: #F4F0EA; border-radius: 10px; padding: 10px 12px; color: #5B4A38; font-size: 14px; margin: 10px 0 4px; }
+.mine-chips { display: flex; gap: 6px; margin: 14px 0 0; }
+.mine-chips .chip { flex: none; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 8px 14px; font-weight: 650; font-size: 14px; min-height: 40px; }
+.mine-chips .chip span { color: var(--muted); font-weight: 500; }
+.mine-chips .chip.on { background: var(--red); border-color: var(--red); color: #fff; } .mine-chips .chip.on span { color: #F5DCC0; }

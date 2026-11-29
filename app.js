@@ -18,6 +18,8 @@
   var tab = 'todo';
   var stack = [];               // detail pages: {kind:'equip'|'issue', id}
   var search = '';
+  var invSearch = '';
+  var invCat = store('monarch_invcat') || 'Spare parts';
   var showLater = false;
   var mineOnly = store('monarch_mine') === '1';
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
@@ -178,6 +180,7 @@
     var overdue = tasksHere().filter(function (t) { return taskState(t).n < 0; }).length;
     $('#badgeTodo').textContent = overdue || '';
     $('#badgeProblems').textContent = openIssuesHere().length || '';
+    $('#badgeInv').textContent = (D.parts ? needsOrder().length : 0) || '';
     document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
@@ -189,10 +192,11 @@
     else if (top && top.kind === 'hoists') html += hoistsPage();
     else if (tab === 'todo') html += todoPage();
     else if (tab === 'equipment') html += equipmentPage();
+    else if (tab === 'inventory') html += inventoryPage();
     else html += problemsPage();
-    var keepFocus = document.activeElement && document.activeElement.id === 'searchBox';
+    var keepFocus = document.activeElement && /^(searchBox|invSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
     view.innerHTML = html;
-    if (keepFocus) { var sb = $('#searchBox'); sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); }
+    if (keepFocus) { var sb = $('#' + keepFocus); if (sb) { sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); } }
   }
 
   function renderPlantToggle() {
@@ -284,10 +288,12 @@
       var t2 = tasksHere().filter(function (t) { return hit(t.task + ' ' + t.notes + ' ' + equipName(t.equip)); });
       var i2 = D.issues.filter(inPlant).filter(function (x) { return hit([x.problem, x.checked, x.cause, x.fix, x.part, x.id, equipName(x.equip)].join(' ')); });
       var h2 = D.history.filter(inPlant).filter(function (r) { return !r.issue && hit(r.details + ' ' + r.by + ' ' + equipName(r.equip)); }).reverse();
-      if (!e2.length && !t2.length && !i2.length && !h2.length) return h + '<div class="empty">Nothing found for “' + esc(search) + '”.</div>';
+      var p2 = D.parts ? partsHere().filter(function (p) { return hit(partText(p)); }) : [];
+      if (!e2.length && !t2.length && !i2.length && !h2.length && !p2.length) return h + '<div class="empty">Nothing found for “' + esc(search) + '”.</div>';
       if (e2.length) h += '<div class="group-h">Equipment</div><div class="card">' + e2.map(equipRow).join('') + '</div>';
       if (i2.length) h += '<div class="group-h">Problems</div><div class="card">' + i2.map(issueRow).join('') + '</div>';
       if (t2.length) h += '<div class="group-h">Recurring tasks</div><div class="card">' + t2.map(function (t) { return taskRow(t, true); }).join('') + '</div>';
+      if (p2.length) h += '<div class="group-h">Parts &amp; supplies</div><div class="card">' + p2.slice(0, 40).map(partRow).join('') + '</div>';
       if (h2.length) h += '<div class="group-h">History</div><div class="card timeline">' + h2.slice(0, 60).map(function (r) { return histRow(r, true); }).join('') + '</div>';
       return h;
     }
@@ -440,6 +446,12 @@
     var ts = D.tasks.filter(function (t) { return t.equip === id; }).sort(function (a, b) { return taskState(a).n - taskState(b).n; });
     h += '<h2>Recurring tasks <span class="count">' + ts.length + '</span></h2>';
     h += ts.length ? '<div class="card">' + ts.map(function (t) { return taskRow(t, false); }).join('') + '</div>' : '<div class="sub">None yet.</div>';
+    if (D.parts) {
+      var sp = partsHere().filter(function (p) { return p.equip === id; }).sort(byItem);
+      h += '<h2>Spare parts <span class="count">' + sp.length + '</span></h2>';
+      h += sp.length ? '<div class="card">' + sp.map(partRow).join('') + '</div>' : '<div class="sub">None listed yet.</div>';
+      h += '<button class="link" data-act="addPart" data-equip="' + esc(id) + '">+ Add a spare part for this machine ›</button>';
+    }
     var docs = D.docs.filter(function (d) { return d.equip === id; });
     if (docs.length) h += '<h2>Documents</h2><div class="card">' + docs.map(function (d) {
       return '<a class="row" style="text-decoration:none;color:inherit" href="' + esc(d.link) + '" target="_blank" rel="noopener"><span class="main"><div class="title">' +
@@ -552,6 +564,226 @@
     return h;
   }
 
+  // ------------------------------------------------------------ inventory (parts & supplies)
+  // Each plant keeps its own count. Low = on hand at or below "reorder at". No message goes out when something
+  // gets low: the Inventory tab gets a badge. Someone restocks it, or taps Request order (goes on Mark's order list).
+  var INV_CATS = ['Spare parts', 'Shop supplies', 'Production materials'];
+  function partsHere() { return (D.parts || []).filter(function (p) { return p.plants.indexOf(plant) >= 0; }); }
+  function partById(id) { return (D.parts || []).find(function (p) { return p.id === id; }); }
+  function stockOf(p) { return (p.stock && p.stock[plant]) || { on: null, min: null, since: '' }; }
+  function isLowP(p) { var s = stockOf(p); return s.on !== null && s.on <= (s.min === null ? 0 : s.min); }
+  function ordersHere() { return (D.orders || []).filter(inPlant); }
+  function isOpen(o) { return o.status === 'Requested' || o.status === 'Ordered'; }
+  function openOrderFor(p) { return ordersHere().find(function (o) { return isOpen(o) && o.partId === p.id; }); }
+  function byItem(a, b) { return String(a.item).localeCompare(String(b.item), undefined, { numeric: true }); }
+  function partText(p) { return [p.item, p.part, p.supplier, p.notes, p.cat, p.equip ? equipName(p.equip) : ''].join(' '); }
+  function catOf(p) { return INV_CATS.indexOf(p.cat) >= 0 ? p.cat : 'Other'; }
+  // Red list (badge): low with nothing ordered yet, plus requests nobody has ordered.
+  function needsOrder() {
+    var out = [];
+    partsHere().forEach(function (p) { var o = openOrderFor(p); if (isLowP(p) && !(o && o.status === 'Ordered')) out.push({ p: p, o: o }); });
+    ordersHere().forEach(function (o) {
+      if (o.status !== 'Requested') return;
+      var p = o.partId && partById(o.partId);
+      if (!p || !isLowP(p)) out.push({ p: p || null, o: o });
+    });
+    return out;
+  }
+  function stockText(p) {
+    var s = stockOf(p);
+    if (s.on === null) return '';
+    return s.on + ' on hand' + (s.min !== null ? ' · reorder at ' + s.min : '');
+  }
+  function orderText(o) {
+    if (!o) return '';
+    if (o.status === 'Requested') return 'Requested ' + short(o.requested) + ' by ' + o.reqBy + (o.qty ? ' (qty ' + o.qty + ')' : '');
+    if (o.status === 'Ordered') return 'Ordered ' + short(o.ordered) + ' by ' + o.ordBy + (o.supplier ? ' from ' + o.supplier : '') + (o.qty ? ' (qty ' + o.qty + ')' : '');
+    if (o.status === 'Received') return 'Received ' + short(o.received) + ' by ' + o.recBy;
+    return o.status;
+  }
+  function firstSupplier(p) { return String(p.supplier || '').split(/\n|,/)[0].trim(); }
+  function partRow(p) {
+    var s = stockOf(p), low = isLowP(p), o = openOrderFor(p);
+    var dot = o && o.status === 'Ordered' ? 'amber' : low ? 'red' : s.on !== null ? 'green' : '';
+    var meta = o ? '<span class="when ' + (o.status === 'Ordered' ? 'soon' : 'overdue') + '">' + esc(orderText(o)) + '</span>'
+      : [p.part, firstSupplier(p)].filter(Boolean).map(esc).join(' · ');
+    var q = s.on === null ? '<span class="qty none">–</span>' : '<span class="qty' + (low ? ' low' : '') + '">' + s.on + '</span>';
+    return '<button class="row" data-act="part" data-id="' + esc(p.id) + '"><span class="dot ' + dot + '"></span><span class="main"><div class="title">' + esc(p.item) + '</div>' +
+      (meta ? '<div class="meta">' + meta + '</div>' : '') + '</span>' + q + '</button>';
+  }
+  function orderRow(o) {
+    return '<button class="row" data-act="order" data-id="' + esc(o.id) + '"><span class="dot ' + (o.status === 'Ordered' ? 'amber' : 'red') + '"></span><span class="main">' +
+      '<div class="title">' + esc(o.item) + '</div><div class="meta">' + esc(orderText(o)) + '</div></span><span class="chev">›</span></button>';
+  }
+  function needRow(n) {
+    if (!n.p) return orderRow(n.o);
+    var s = stockOf(n.p);
+    return '<button class="row overdue" data-act="part" data-id="' + esc(n.p.id) + '"><span class="main"><div class="title">' + esc(n.p.item) + '</div>' +
+      '<div class="meta"><span class="when overdue">' + s.on + ' left' + (s.min ? ' (reorder at ' + s.min + ')' : '') + '</span>' +
+      (n.o ? ' · ' + esc(orderText(n.o)) : ' · nobody has requested it yet') + (n.p.equip ? ' · ' + esc(equipName(n.p.equip)) : '') + '</div></span><span class="chev">›</span></button>';
+  }
+
+  function inventoryPage() {
+    var h = '<div class="sub">Parts &amp; supplies · ' + PLANTS[plant] + '</div>';
+    if (!D.parts) return h + '<div class="notice">Inventory needs the newest Google Sheet script (Code.gs version 2.0).' +
+      (D.user.owner ? ' Paste it in, save, then Deploy &gt; Manage deployments &gt; pencil &gt; New version, and run Monarch &gt; First-time setup once.' : ' Mark is setting it up.') + '</div>';
+    h += '<button class="btn btn-outline big-report" data-act="flagLow" style="margin-top:12px">⚑ Something’s running low</button>';
+    var need = needsOrder();
+    var onOrder = ordersHere().filter(function (o) { return o.status === 'Ordered'; });
+    if (need.length) h += '<h2 class="red">Needs ordering <span class="count">' + need.length + '</span></h2><div class="card">' + need.map(needRow).join('') + '</div>' +
+      '<div class="sub" style="margin-top:6px">Restock it yourself, or tap it and Request order so it goes on Mark’s list.</div>';
+    if (onOrder.length) h += '<h2 class="amber">On order <span class="count">' + onOrder.length + '</span></h2><div class="card">' + onOrder.map(orderRow).join('') + '</div>';
+    h += '<input id="invSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search parts, part #, supplier…" value="' + esc(invSearch) + '" autocomplete="off">';
+    var all = partsHere(), q = invSearch.trim().toLowerCase();
+    if (q) {
+      var words = q.split(/\s+/);
+      var hits = all.filter(function (p) { var t = partText(p).toLowerCase(); return words.every(function (w) { return t.indexOf(w) >= 0; }); }).sort(byItem);
+      h += hits.length ? '<div class="card" style="margin-top:10px">' + hits.slice(0, 80).map(partRow).join('') + '</div>' : '<div class="empty">Nothing found for “' + esc(invSearch) + '”.</div>';
+    } else {
+      var cats = INV_CATS.concat(['Other']);
+      h += '<div class="chips">' + cats.map(function (c) {
+        var n = all.filter(function (p) { return catOf(p) === c; }).length;
+        return '<button class="chip' + (c === invCat ? ' on' : '') + '" data-act="invCat" data-cat="' + esc(c) + '">' + esc(c) + ' <span>' + n + '</span></button>';
+      }).join('') + '</div>';
+      var list = all.filter(function (p) { return catOf(p) === invCat; });
+      var groups = {};
+      list.forEach(function (p) { var g = p.equip ? equipName(p.equip) : 'General'; (groups[g] = groups[g] || []).push(p); });
+      var names = Object.keys(groups).sort(function (a, b) { return (a === 'General') - (b === 'General') || a.localeCompare(b); });
+      if (!list.length) h += '<div class="sub" style="margin-top:12px">Nothing here yet.</div>';
+      names.forEach(function (g) {
+        // counted items first, so the shelf stock is easy to find
+        var ps = groups[g].sort(function (a, b) { return (stockOf(a).on === null) - (stockOf(b).on === null) || byItem(a, b); });
+        h += '<div class="group-h">' + esc(g) + '</div><div class="card">' + ps.map(partRow).join('') + '</div>';
+      });
+    }
+    h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addPart">+ Add a part or supply</button></div>';
+    h += '<div class="sub" style="margin-top:10px">The number on the right is how many are on the shelf (– = not counted). Tap a part to count it, set when to reorder, or order it.</div>';
+    return h;
+  }
+
+  // Tap a part: count it, set the reorder point, and order it.
+  function formPart(id) {
+    var p = partById(id); if (!p) return;
+    var s = stockOf(p), o = openOrderFor(p);
+    var facts = [['Part #', p.part], ['Supplier', String(p.supplier || '').replace(/\n/g, ', ')], ['Machine', p.equip ? equipName(p.equip) : ''],
+                 ['Category', p.cat], ['Last ordered', p.last ? full(p.last) : '']].filter(function (f) { return f[1]; });
+    var h = '<h3>' + esc(p.item) + '</h3><div class="sub">' + PLANTS[plant] + (p.plants.length > 1 ? ' (both plants keep their own count)' : '') + '</div>' +
+      (facts.length ? '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>' : '') +
+      (p.notes ? '<div class="notes clamp" data-act="unclamp">' + linkify(p.notes) + '</div>' : '');
+    if (o) h += '<div class="order-box ' + (o.status === 'Ordered' ? 'amber' : 'red') + '">' + esc(orderText(o)) + '</div>';
+    h += '<div class="field"><label>On the shelf now</label><div class="stepper"><button type="button" class="btn btn-plain" data-act="step" data-d="-1" aria-label="One less">−</button>' +
+      '<input type="number" inputmode="numeric" min="0" step="any" name="count" value="' + (s.on === null ? '' : s.on) + '" placeholder="not counted">' +
+      '<button type="button" class="btn btn-plain" data-act="step" data-d="1" aria-label="One more">+</button></div></div>' +
+      '<div class="field"><label>Reorder when down to <span class="hint">(blank = when it runs out)</span></label><input type="number" inputmode="numeric" min="0" step="any" name="min" value="' + (s.min === null ? '' : s.min) + '"></div>';
+    h += '<div class="btn-row">';
+    if (!o) h += '<button type="button" class="btn btn-outline" data-act="invRequest" data-id="' + esc(p.id) + '">Request order</button>' +
+      '<button type="button" class="btn btn-plain" data-act="invOrdered" data-id="' + esc(p.id) + '">I ordered it</button>';
+    else if (o.status === 'Requested') h += '<button type="button" class="btn btn-plain" data-act="invOrdered" data-order="' + esc(o.id) + '">Mark ordered</button>';
+    else h += '<button type="button" class="btn btn-green" data-act="invReceived" data-order="' + esc(o.id) + '">✓ Received</button>';
+    h += '</div><button type="button" class="link" data-act="editPart" data-id="' + esc(p.id) + '">Edit details ›</button>';
+    openSheet(h, function (v) {
+      var was = function (n) { return n === null ? '' : String(n); };
+      if (v.count === was(s.on) && v.min === was(s.min)) return null;
+      return api('invSave', { plant: plant, partId: p.id, count: v.count, min: v.min });
+    });
+  }
+
+  // A row on the order list (also for "running low" items that aren't on the parts list).
+  function formOrderInfo(id) {
+    var o = ordersHere().find(function (x) { return x.id === id; }); if (!o) return;
+    if (o.partId && partById(o.partId) && o.status !== 'Received' && o.status !== 'Canceled') return formPart(o.partId);
+    var h = '<h3>' + esc(o.item) + '</h3><div class="sub">' + PLANTS[o.plant] + '</div><div class="order-box ' + (o.status === 'Ordered' ? 'amber' : 'red') + '">' + esc(orderText(o)) + '</div>' +
+      (o.notes ? '<div class="notes" style="margin-top:8px">' + linkify(o.notes) + '</div>' : '');
+    if (isOpen(o)) h += '<div class="btn-row" style="margin-top:12px">' + (o.status === 'Requested'
+      ? '<button type="button" class="btn btn-plain" data-act="invOrdered" data-order="' + esc(o.id) + '">Mark ordered</button>'
+      : '<button type="button" class="btn btn-green" data-act="invReceived" data-order="' + esc(o.id) + '">✓ Received</button>') + '</div>' +
+      '<button type="button" class="link" data-act="invCancel" data-order="' + esc(o.id) + '">Take it off the list</button>';
+    openSheet(h, function () { return null; });
+    $('#saveBtn').hidden = true; sheet.querySelector('[data-act=cancel]').textContent = 'Close';
+  }
+
+  // "Request order" on a part, or "Something's running low" (free text) -> Mark's order list.
+  function formRequest(partId) {
+    var p = partId ? partById(partId) : null;
+    openSheet('<h3>' + (p ? 'Request order' : 'Something’s running low') + '</h3><div class="sub">' + (p ? esc(p.item) + ' · ' : '') + PLANTS[plant] +
+      '. It goes on Mark’s order list.</div>' +
+      (p ? '' : '<div class="field"><label>What’s running low?</label><input type="text" name="item" placeholder="Example: shop rags, 3/8 drill bits"></div>') +
+      '<div class="field"><label>How many? <span class="hint">(optional)</span></label><input type="number" inputmode="numeric" min="0" step="any" name="qty"></div>' +
+      '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="notes" placeholder="Example: need it by Friday"></div>', function (v) {
+        if (!p && !v.item) throw new Error('Say what’s running low.');
+        return api('invRequest', { plant: plant, partId: p ? p.id : '', item: v.item, qty: v.qty, notes: v.notes });
+      });
+    $('#saveBtn').textContent = 'Add to order list';
+  }
+
+  function formOrdered(partId, orderId) {
+    var o = orderId ? ordersHere().find(function (x) { return x.id === orderId; }) : null;
+    var p = partById(partId || (o && o.partId));
+    var sup = (o && o.supplier) || (p ? firstSupplier(p) : '');
+    var others = p ? String(p.supplier || '').split(/\n|,/).map(function (x) { return x.trim(); }).filter(Boolean) : [];
+    openSheet('<h3>Ordered</h3><div class="sub">' + esc(p ? p.item : o.item) + ' · ' + PLANTS[plant] + '</div>' +
+      '<div class="field"><label>From</label><input type="text" name="supplier" list="supList" value="' + esc(sup) + '">' +
+      (others.length > 1 ? '<datalist id="supList">' + others.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' : '') + '</div>' +
+      '<div class="field"><label>How many? <span class="hint">(optional)</span></label><input type="number" inputmode="numeric" min="0" step="any" name="qty" value="' + esc(o && o.qty || '') + '"></div>' +
+      '<div class="field"><label>Note <span class="hint">(optional: PO, due date…)</span></label><input type="text" name="notes"></div>', function (v) {
+        return api('invOrder', { plant: plant, orderId: orderId || '', partId: orderId ? '' : partId, supplier: v.supplier, qty: v.qty, notes: v.notes });
+      });
+    $('#saveBtn').textContent = 'Mark ordered';
+  }
+
+  function formReceived(orderId) {
+    var o = ordersHere().find(function (x) { return x.id === orderId; }); if (!o) return;
+    var p = o.partId ? partById(o.partId) : null;
+    openSheet('<h3>✓ Received</h3><div class="sub">' + esc(o.item) + ' · ' + PLANTS[o.plant] + '</div>' +
+      '<div class="field"><label>How many came in?' + (p ? ' <span class="hint">(added to the shelf count)</span>' : '') + '</label>' +
+      '<input type="number" inputmode="numeric" min="0" step="any" name="qty" value="' + esc(o.qty || '') + '"></div>', function (v) {
+        if (p && !v.qty) throw new Error('Type how many came in.');
+        return api('invReceive', { orderId: orderId, qty: v.qty });
+      });
+    $('#saveBtn').textContent = 'Received'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
+  }
+
+  function formPartEdit(id, equip) {
+    var p = id ? partById(id) : { item: '', part: '', cat: invCat === 'Other' ? 'Spare parts' : invCat, supplier: '', equip: equip || '', notes: '' };
+    var cats = INV_CATS.slice(); (D.parts || []).forEach(function (x) { if (x.cat && cats.indexOf(x.cat) < 0) cats.push(x.cat); });
+    var h = '<h3>' + (id ? 'Edit part' : 'Add a part or supply') + '</h3><div class="sub">' + PLANTS[plant] + '</div>' +
+      '<div class="field"><label>What is it?</label><input type="text" name="item" value="' + esc(p.item) + '" placeholder="Example: Hoist pendant, 6-button"></div>' +
+      '<div class="field"><label>Part # <span class="hint">(optional)</span></label><input type="text" name="part" value="' + esc(p.part || '') + '"></div>' +
+      '<div class="field"><label>Category</label><select name="cat">' + cats.map(function (c) { return '<option' + (c === p.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label>For which machine? <span class="hint">(optional)</span></label>' + equipSelect(p.equip, true) + '</div>' +
+      '<div class="field"><label>Where we buy it <span class="hint">(one supplier per line)</span></label><textarea name="supplier" style="min-height:70px">' + esc(p.supplier || '') + '</textarea></div>' +
+      '<div class="field"><label>Notes <span class="hint">(optional)</span></label><input type="text" name="notes" value="' + esc(p.notes || '') + '"></div>';
+    if (!id) h += '<div class="field"><label>How many on the shelf? <span class="hint">(blank = don’t count it)</span></label><div class="inline">' +
+      '<input type="number" inputmode="numeric" min="0" step="any" name="count" placeholder="On hand"><input type="number" inputmode="numeric" min="0" step="any" name="min" placeholder="Reorder at"></div></div>' +
+      (D.user.plants.length > 1 ? '<div class="field"><label><input type="checkbox" name="both" value="1" id="bothBox"> Both plants use it (each keeps its own count)</label></div>' : '');
+    openSheet(h, function (v) {
+      if (!v.item) throw new Error('Say what the part is.');
+      return withMachine(v).then(function (eqId) {
+        var body = { plant: plant, partId: id || '', item: v.item, part: v.part, cat: v.cat, equip: eqId || '', supplier: v.supplier, notes: v.notes };
+        if (!id) { body.count = v.count; body.min = v.min; body.both = !!($('#bothBox') && $('#bothBox').checked); }
+        return api('invSave', body);
+      });
+    });
+  }
+
+  // "Did you use a spare part?" on Close out: pick it from the list (this machine's spares first) and it comes off the shelf.
+  function sparePartField(x) {
+    if (!D.parts || !x) return '<div class="field"><label>Did you use a spare part? <span class="hint">(optional)</span></label><input type="text" name="part" placeholder="Example: Phoenix Contact 2961192 relay"></div>';
+    var here = (D.parts || []).filter(function (p) { return p.plants.indexOf(x.plant) >= 0; });
+    var opt = function (p) {
+      var s = p.stock && p.stock[x.plant];
+      return '<option value="' + esc(p.id) + '">' + esc(String(p.item).slice(0, 70)) + (s && s.on !== null ? ' (' + s.on + ' on shelf)' : '') + '</option>';
+    };
+    var mine = here.filter(function (p) { return x.equip && p.equip === x.equip; }).sort(byItem);
+    var rest = here.filter(function (p) { return !(x.equip && p.equip === x.equip) && (p.cat === 'Spare parts' || (p.stock[x.plant] && p.stock[x.plant].on !== null)); }).sort(byItem);
+    return '<div class="field"><label>Did you use a spare part?</label><select name="partId"><option value="">No</option>' +
+      (mine.length ? '<optgroup label="Spares for this machine">' + mine.map(opt).join('') + '</optgroup>' : '') +
+      (rest.length ? '<optgroup label="Other parts">' + rest.map(opt).join('') + '</optgroup>' : '') +
+      '<option value="__other">Something else (type it)</option></select></div>' +
+      '<div class="field" id="partQtyWrap" hidden><label>How many?</label><input type="number" inputmode="numeric" min="1" step="any" name="partQty" value="1"></div>' +
+      '<div class="field" id="partOtherWrap" hidden><label>Which part?</label><input type="text" name="part" placeholder="Example: 1/2 in air hose"></div>';
+  }
+
   // ------------------------------------------------------------ forms (bottom sheet)
   var sheetWrap = $('#sheetWrap'), sheet = $('#sheet');
   var pendingPhotos = [], pendingFile = null;
@@ -654,6 +886,7 @@
 
   sheet.addEventListener('change', function (ev) {
     var el = ev.target;
+    if (el.name === 'partId') { $('#partQtyWrap').hidden = !el.value || el.value === '__other'; $('#partOtherWrap').hidden = el.value !== '__other'; }
     if (el.name === 'equip' && $('#newMachine')) { $('#newMachine').hidden = el.value !== '__new'; if (el.value === '__new') $('input[name=newName]').focus(); }
     if (el.matches('[data-photo]') && el.files.length) {
       var files = Array.prototype.slice.call(el.files, 0, 8 - pendingPhotos.length);
@@ -790,10 +1023,13 @@
     openSheet('<h3>✓ Close out the problem</h3><div class="sub">This is what makes the history useful next time.</div>' +
       '<div class="field"><label>What was actually wrong?</label><textarea name="cause" placeholder="Example: relay contacts sticking when hot"></textarea></div>' +
       '<div class="field"><label>What fixed it?</label><textarea name="fix" placeholder="Example: replaced relay 13K4"></textarea></div>' +
-      '<div class="field"><label>Did you use a spare part? <span class="hint">(optional)</span></label><input type="text" name="part" placeholder="Example: Phoenix Contact 2961192 relay"></div>' +
+      sparePartField(D.issues.find(function (i) { return i.id === id; })) +
       photoField('Photo of the fix'), function (v) {
         if (!v.fix) throw new Error('Say what fixed it.');
-        return api('closeIssue', { issueId: id, cause: v.cause, fix: v.fix, part: v.part, photo: pendingPhotos[0], photos: pendingPhotos });
+        var pid = v.partId && v.partId !== '__other' ? v.partId : '';
+        if (v.partId === '__other' && !v.part) throw new Error('Type which part you used, or pick No.');
+        return api('closeIssue', { issueId: id, cause: v.cause, fix: v.fix, part: pid ? '' : v.part, partId: pid, partQty: pid ? v.partQty : '',
+          photo: pendingPhotos[0], photos: pendingPhotos });
       });
     $('#saveBtn').textContent = 'Close out'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
   }
@@ -929,6 +1165,24 @@
       case 'check': formCheck(id); break;
       case 'close': formClose(id); break;
       case 'reopen': formReopen(id); break;
+      case 'part': formPart(id); break;
+      case 'order': formOrderInfo(id); break;
+      case 'invCat': invCat = el.dataset.cat; store('monarch_invcat', invCat); render(); break;
+      case 'flagLow': formRequest(null); break;
+      case 'invRequest': formRequest(id); break;
+      case 'invOrdered': formOrdered(id, el.dataset.order); break;
+      case 'invReceived': formReceived(el.dataset.order); break;
+      case 'invCancel':
+        if (confirm('Take this off the order list?')) {
+          api('invCancel', { orderId: el.dataset.order }).then(function (r) { closeSheet(); toast(r.message); }).catch(function (e) { toast(e.message, true); });
+        }
+        break;
+      case 'editPart': formPartEdit(id, null); break;
+      case 'addPart': formPartEdit(null, eq || ''); break;
+      case 'step':
+        var ci = sheet.querySelector('input[name=count]');
+        if (ci) ci.value = Math.max(0, (Number(ci.value) || 0) + Number(el.dataset.d));
+        break;
       case 'addTaskNote': addTaskNote(id); break;
       case 'removeTask':
         if (confirm('Remove this task? (It stays in the Sheet, marked Active = NO.)')) {
@@ -938,7 +1192,10 @@
     }
   });
   sheetWrap.addEventListener('click', function (ev) { if (ev.target === sheetWrap) closeSheet(); });
-  view.addEventListener('input', function (ev) { if (ev.target.id === 'searchBox') { search = ev.target.value; render(); } });
+  view.addEventListener('input', function (ev) {
+    if (ev.target.id === 'searchBox') { search = ev.target.value; render(); }
+    if (ev.target.id === 'invSearchBox') { invSearch = ev.target.value; render(); }
+  });
   $('#refreshBtn').addEventListener('click', function () { load(false); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden && D && sheetWrap.hidden) load(true); });
 

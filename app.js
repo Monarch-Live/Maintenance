@@ -1107,7 +1107,8 @@
     var types = EQUIP_TYPES;
     openSheet('<h3>' + (id ? 'Edit ' + esc(e.name) : 'Add equipment at ' + PLANTS[plant]) + '</h3>' +
       '<div class="field"><label>Name</label><input type="text" name="name" value="' + esc(e.name) + '"></div>' +
-      '<div class="field"><label>Type</label><select name="type">' + types.map(function (t) { return '<option' + (t === e.type ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>' +
+      // a hoist stays a hoist (Mark 11/29): no Type picker when editing one
+      (id && e.type === 'Hoist' ? '' : '<div class="field"><label>Type</label><select name="type">' + types.map(function (t) { return '<option' + (t === e.type ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>') +
       '<div class="field"><label>Location</label><input type="text" name="location" value="' + esc(e.location) + '"></div>' +
       '<div class="field"><label>Make / model</label><input type="text" name="model" value="' + esc(e.model) + '"></div>' +
       '<div class="field"><label>Serial #</label><input type="text" name="serial" value="' + esc(e.serial) + '"></div>' +

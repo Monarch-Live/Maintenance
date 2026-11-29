@@ -918,12 +918,17 @@
       '<dt>Last done</dt><dd>' + (t.lastDone ? full(t.lastDone) + ' ' + esc(t.lastBy || '') : 'Not yet') + '</dd></dl>' +
       (t.notes ? '<div class="notes">' + linkify(t.notes) + '</div>' : '');
     if (D.user.owner) {
-      h += '<h3 style="margin-top:18px;font-size:16px">Change (owners)</h3>' +
+      h += '<h3 style="margin-top:18px;font-size:16px">Edit this task\u2019s parameters</h3>' +
+        '<div class="sub" style="margin:-4px 0 10px">Section only visible to those with edit permission</div>' +
         '<div class="field"><label>Task</label><input type="text" name="task" value="' + esc(t.task) + '"></div>' +
         '<div class="field"><label>How often</label><div class="inline"><input type="number" min="1" name="every" value="' + esc(t.every) + '">' + unitSelect(t.unit) + '</div></div>' +
         '<div class="field"><label>Next due</label><input type="date" name="nextDue" value="' + esc(t.nextDue) + '"></div>' +
         '<div class="field"><label>Notes</label><textarea name="notes">' + esc(t.notes || '') + '</textarea></div>' +
         '<button type="button" class="link" data-act="removeTask" data-id="' + esc(t.id) + '">Remove this task</button>';
+    } else if (D.taskNotes) { // Mark 11/28: staff can add a dated note, not change or remove notes
+      h += '<div class="field" style="margin-top:14px"><label>Add a note <span class="hint">(saved with today\u2019s date and your name)</span></label>' +
+        '<div class="inline"><input type="text" id="taskNoteBox" placeholder="Example: use the long hose" enterkeyhint="send">' +
+        '<button type="button" class="btn btn-plain" style="margin:0;flex:none" data-act="addTaskNote" data-id="' + esc(t.id) + '">Add</button></div></div>';
     }
     openSheet(h, function (v) {
       if (!D.user.owner) return null;
@@ -932,6 +937,18 @@
     if (!D.user.owner) { $('#saveBtn').textContent = 'Mark done'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
       $('form', sheet).onsubmit = function (ev) { ev.preventDefault(); formDone(taskId); }; }
   }
+
+  function addTaskNote(taskId) {
+    var box = $('#taskNoteBox'), text = box ? box.value.trim() : '';
+    if (!text) { toast('Type a note first.', true); return; }
+    showBusy('Saving…');
+    api('addTaskNote', { taskId: taskId, text: text }).then(function (r) { hideBusy(); toast(r.message); formTaskInfo(taskId); })
+      .catch(function (e) { hideBusy(); toast(e.message, true); });
+  }
+  // Enter in the note box adds the note (instead of submitting the sheet as "Mark done")
+  sheet.addEventListener('keydown', function (ev) {
+    if (ev.target.id === 'taskNoteBox' && ev.key === 'Enter') { ev.preventDefault(); var b = sheet.querySelector('[data-act=addTaskNote]'); if (b) b.click(); }
+  });
 
   function formAddTask(equip) {
     openSheet('<h3>Add a recurring task</h3><div class="sub">' + PLANTS[plant] + '. It will show up on the To do list when it comes due.</div>' +
@@ -1140,6 +1157,7 @@
         var ci = sheet.querySelector('input[name=count]');
         if (ci) ci.value = Math.max(0, (Number(ci.value) || 0) + Number(el.dataset.d));
         break;
+      case 'addTaskNote': addTaskNote(id); break;
       case 'removeTask':
         if (confirm('Remove this task? (It stays in the Sheet, marked Active = NO.)')) {
           api('editTask', { taskId: id, remove: true }).then(function (r) { closeSheet(); toast(r.message); }).catch(function (e) { toast(e.message, true); });

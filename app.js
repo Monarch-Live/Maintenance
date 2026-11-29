@@ -685,7 +685,7 @@
       '<dt>Last done</dt><dd>' + (t.lastDone ? full(t.lastDone) + ' ' + esc(t.lastBy || '') : 'Not yet') + '</dd></dl>' +
       (t.notes ? '<div class="notes">' + linkify(t.notes) + '</div>' : '');
     if (D.user.owner) {
-      h += '<h3 style="margin-top:18px;font-size:16px">Change (owners)</h3>' +
+      h += '<h3 style="margin-top:18px;font-size:16px">Edit this task (owners only)</h3>' +
         '<div class="field"><label>Task</label><input type="text" name="task" value="' + esc(t.task) + '"></div>' +
         '<div class="field"><label>How often</label><div class="inline"><input type="number" min="1" name="every" value="' + esc(t.every) + '">' + unitSelect(t.unit) + '</div></div>' +
         '<div class="field"><label>Next due</label><input type="date" name="nextDue" value="' + esc(t.nextDue) + '"></div>' +

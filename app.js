@@ -21,6 +21,9 @@
   var invSearch = '';
   var invOpen = {}; // category sections the person has opened (Mark 11/29: collapsible)
   try { invOpen = JSON.parse(store('monarch_invopen') || '{}') || {}; } catch (e) { invOpen = {}; }
+  var formSearch = '';
+  var formOpen = {}; // form categories the person has opened
+  try { formOpen = JSON.parse(store('monarch_formopen') || '{}') || {}; } catch (e) { formOpen = {}; }
   var showLater = false;
   var mineOnly = store('monarch_mine') === '1';
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
@@ -172,16 +175,22 @@
     return d ? d[1] + ' T' : '';
   }
   function label(e) {
+    if (isForm(e)) return e.num + (e.form ? ' · ' + e.form : '');
     if (!isHoist(e)) return e.name;
     var hid = (String(e.name).match(/\bH-\w+/) || [e.id.replace(/^\w+-/, '')])[0];
     var where = e.location || e.position || 'No position';
     return [where, hid, hoistCap(e)].filter(Boolean).join(' · ');
   }
   function sortKey(e) {
+    if (isForm(e)) return '2' + e.num;
     if (!isHoist(e)) return (/\(all\)/.test(e.name) ? '0' : '1') + e.name;
     var pos = String(e.position || 'ZZ');
     return '1' + (/^BR/i.test(pos) ? 'Y' : 'X') + pos; // rails first, then bridges
   }
+  // Forms (Mark + Doug 11/30): each physical form is its own page, like a hoist. They come in the equipment list as type "Form".
+  function isForm(e) { return !!e && e.type === 'Form'; }
+  function formOut(e) { return isForm(e) && e.status === 'Out of service'; }
+  function formsHere() { return D.equipment.filter(function (e) { return inPlant(e) && isForm(e); }); }
   function byLabel(a, b) { return sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true }); }
   function inPlant(x) { return x.plant === plant; }
   function tasksHere() { return D.tasks.filter(inPlant); }
@@ -233,11 +242,12 @@
     else if (top && top.kind === 'equip') html += equipPage(top.id);
     else if (top && top.kind === 'issue') html += issuePage(top.id);
     else if (top && top.kind === 'hoists') html += hoistsPage();
+    else if (top && top.kind === 'forms') html += formsPage();
     else if (tab === 'todo') html += todoPage();
     else if (tab === 'equipment') html += equipmentPage();
     else if (tab === 'inventory') html += inventoryPage();
     else html += problemsPage();
-    var keepFocus = document.activeElement && /^(searchBox|invSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
+    var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
     view.innerHTML = html;
     if (keepFocus) { var sb = $('#' + keepFocus); if (sb) { sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); } }
   }
@@ -313,6 +323,7 @@
 
   // ---- Equipment list + keyword search
   function equipStatus(id) {
+    if (formOut(equipById(id))) return 'red';
     var bad = D.issues.some(function (x) { return x.equip === id && x.status !== 'Closed'; }) ||
       D.tasks.some(function (t) { return t.equip === id && taskState(t).n < 0; });
     if (bad) return 'red';
@@ -323,10 +334,11 @@
     var h = '<input id="searchBox" class="search" type="search" placeholder="Search equipment, problems, history…" value="' + esc(search) + '" autocomplete="off">';
     var eq = D.equipment.filter(inPlant);
     var q = search.trim().toLowerCase();
+    if (!q) eq = eq.filter(function (e) { return !isForm(e); }); // forms have their own page
     if (q) {
       var words = q.split(/\s+/);
       var hit = function (s) { s = String(s || '').toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); };
-      var e2 = eq.filter(function (e) { return hit([e.name, e.type, e.model, e.serial, e.location, e.position, e.notes, e.id].join(' ')); });
+      var e2 = eq.filter(function (e) { return hit([e.name, e.type, e.model, e.serial, e.location, e.position, e.notes, e.id, e.cat, e.num].join(' ')); });
       var t2 = tasksHere().filter(function (t) { return hit(t.task + ' ' + t.notes + ' ' + equipName(t.equip)); });
       var i2 = D.issues.filter(inPlant).filter(function (x) { return hit([x.problem, x.checked, x.cause, x.fix, x.part, x.id, equipName(x.equip)].join(' ')); });
       var h2 = D.history.filter(inPlant).filter(function (r) { return !r.issue && hit(r.details + ' ' + r.by + ' ' + equipName(r.equip)); }).reverse();
@@ -342,6 +354,7 @@
     var groups = {};
     eq.forEach(function (e) { (groups[e.type || 'Other'] = groups[e.type || 'Other'] || []).push(e); });
     var hoists = groups.Hoist; delete groups.Hoist;
+    if (D.forms) groups.Forms = groups.Forms || [];
     if (hoists) {
       var hs = hoists.map(function (e) { return equipStatus(e.id); });
       var hst = hs.indexOf('red') >= 0 ? 'red' : hs.indexOf('amber') >= 0 ? 'amber' : '';
@@ -356,7 +369,7 @@
       var list = groups[g].sort(function (a, b) {
         return byLabel(a, b);
       });
-      h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + list.map(equipRow).join('') + '</div>';
+      h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + (g === 'Forms' && D.forms ? formsCardRow() : '') + list.map(equipRow).join('') + '</div>';
     });
     if (D.user.owner) h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addEquip">+ Add equipment</button></div>';
     return h;
@@ -435,6 +448,72 @@
     return h;
   }
 
+  // ---- Forms: one row on the Equipment tab opens the forms page (categories > form > each copy)
+  function formsCardRow() {
+    var fs = formsHere(), bad = fs.filter(function (e) { return equipStatus(e.id) === 'red'; }).length;
+    return '<button class="row" data-act="openForms"><span class="dot ' + (bad ? 'red' : '') + '"></span><span class="main"><div class="title">Every form, by category</div>' +
+      '<div class="meta">' + fs.length + ' form' + (fs.length === 1 ? '' : 's') + ' at ' + PLANTS[plant] +
+      (bad ? ' · <span class="when overdue">' + bad + ' need' + (bad === 1 ? 's' : '') + ' fixing</span>' : '') + '</div></span><span class="chev">›</span></button>';
+  }
+  function formCats(list) {
+    var cats = [];
+    (D.formCats || []).concat(list.map(function (e) { return e.cat; }).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }))
+      .forEach(function (c) { if (c && cats.indexOf(c) < 0) cats.push(c); });
+    return cats.filter(function (c) { return c !== 'Other'; }).concat(['Other']);
+  }
+  function openIssuesOn(id) { return D.issues.filter(function (x) { return x.equip === id && x.status !== 'Closed'; }); }
+  function formRow(e, full) {
+    var open = openIssuesOn(e.id), meta = [];
+    if (formOut(e)) meta.push('<span class="pill red">OUT OF SERVICE</span>');
+    if (open.length) meta.push('<span class="when overdue">' + esc(String(open[0].problem).slice(0, 70)) + (open.length > 1 ? ' (+' + (open.length - 1) + ' more)' : '') + '</span>');
+    if (e.needsLabel) meta.push('<span class="nolabel">No label yet</span>');
+    if (!meta.length && e.notes) meta.push(esc(String(e.notes).slice(0, 70)));
+    return '<button class="row" data-act="openEquip" data-id="' + esc(e.id) + '"><span class="dot ' + equipStatus(e.id) + '"></span><span class="main">' +
+      '<div class="title">' + esc(full ? label(e) : e.num) + '</div>' + (meta.length ? '<div class="meta">' + meta.join(' · ') + '</div>' : '') + '</span><span class="chev">›</span></button>';
+  }
+  function byNum(a, b) { return String(a.num).localeCompare(String(b.num), undefined, { numeric: true }); }
+  function formsPage() {
+    var all = formsHere();
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Forms · ' + PLANTS[plant] + '</h1>' +
+      '<div class="sub">Tap a form to report a problem, mark it out of service, or see what was done to it.</div>';
+    var need = all.filter(function (e) { return equipStatus(e.id) === 'red'; }).sort(function (a, b) { return formOut(b) - formOut(a) || byNum(a, b); });
+    if (need.length) h += '<h2 class="red">Needs fixing <span class="count">' + need.length + '</span></h2><div class="card">' + need.map(function (e) { return formRow(e, true); }).join('') + '</div>';
+    if (!all.length) {
+      h += '<div class="empty">No forms listed yet.' + (D.user.owner ? ' Paste your list into the Forms tab of the Google Sheet, or tap + Add a form.' : ' Mark is adding them.') + '</div>';
+    } else {
+      h += '<input id="formSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search forms: 3x4-02, endwall…" value="' + esc(formSearch) + '" autocomplete="off">';
+      var q = formSearch.trim().toLowerCase();
+      if (q) {
+        var words = q.split(/\s+/);
+        var hits = all.filter(function (e) {
+          var t = [e.num, e.form, e.cat, e.notes].join(' ').toLowerCase(); t += ' ' + t.replace(/[-\s]/g, '');
+          return words.every(function (w) { return t.indexOf(w) >= 0; });
+        }).sort(byNum);
+        h += hits.length ? '<div class="card" style="margin-top:10px">' + hits.slice(0, 80).map(function (e) { return formRow(e, true); }).join('') + '</div>'
+          : '<div class="empty">No form matches “' + esc(formSearch) + '”.</div>';
+      } else {
+        formCats(all).forEach(function (c) {
+          var list = all.filter(function (e) { return e.cat === c; });
+          if (!list.length) return;
+          var open = !!formOpen[c], bad = list.filter(function (e) { return equipStatus(e.id) === 'red'; }).length;
+          h += '<button class="cat-h' + (open ? ' open' : '') + '" data-act="formCat" data-cat="' + esc(c) + '" aria-expanded="' + open + '"><span class="tri">' + (open ? '▾' : '▸') + '</span>' +
+            '<span class="cat-name">' + esc(c) + '</span><span class="count">' + list.length + '</span>' + (bad ? '<span class="pill red">' + bad + ' to fix</span>' : '') + '</button>';
+          if (!open) return;
+          var groups = {};
+          list.forEach(function (e) { var g = e.form || c; (groups[g] = groups[g] || []).push(e); });
+          Object.keys(groups).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).forEach(function (g) {
+            var fs = groups[g].sort(byNum);
+            h += '<div class="group-h">' + esc(g) + (fs.length > 1 ? ' <span class="count">' + fs.length + ' copies</span>' : '') + '</div><div class="card">' + fs.map(function (e) { return formRow(e, false); }).join('') + '</div>';
+          });
+          if (D.user.owner) h += '<button class="link" data-act="addForm" data-cat="' + esc(c) + '">+ Add a form to ' + esc(c) + ' ›</button>';
+        });
+      }
+    }
+    if (D.user.owner) h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addForm">+ Add a form</button></div>' +
+      '<div class="sub" style="margin-top:10px">Long lists are quickest in the Google Sheet: paste them into the Forms tab (Plant, Category, Form, Form #). Leave Form # blank and the app numbers it.</div>';
+    return h;
+  }
+
   function equipRow(e) {
     var st = equipStatus(e.id);
     var meta = (isHoist(e) ? [e.position, e.model] : [e.position, e.location, e.model]).filter(Boolean).join(' · ');
@@ -470,9 +549,14 @@
     var e = equipById(id);
     if (!e) { stack.pop(); return tab === 'equipment' ? equipmentPage() : todoPage(); }
     var h = D.user.qrEquip ? '' : '<button class="back" data-act="back">‹ Back</button>';
-    h += '<h1 class="detail-h">' + esc(label(e)) + '</h1><div class="sub">' + PLANTS[e.plant] + ' · ' + esc(e.type || '') + '</div>';
+    var fm = isForm(e);
+    h += '<h1 class="detail-h">' + esc(fm ? 'Form ' + e.num : label(e)) + '</h1><div class="sub">' + PLANTS[e.plant] + ' · ' + esc(fm ? e.form : e.type || '') + '</div>';
     if (D.user.contractor) return h + contractorEquip(e);
-    var facts = [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial]].filter(function (f) { return f[1]; });
+    if (fm && formOut(e)) h += '<div class="oos"><div>⛔ <b>Out of service.</b> Don’t use this form until it’s fixed.</div>' +
+      '<button class="btn btn-green" data-act="formIn" data-equip="' + esc(e.id) + '">✓ Back in service</button></div>';
+    if (fm && e.needsLabel) h += '<div class="assigned-note">No label on this form yet. Mark it <b>' + esc(e.num) + '</b> so everyone can find it' +
+      (D.user.owner ? ', then tap Edit form and check “marked on the form”.' : '.') + '</div>';
+    var facts = (fm ? [['Category', e.cat], ['Form', e.form], ['Form #', e.num]] : [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial]]).filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
     if (e.notes) h += '<div class="notes clamp" data-act="unclamp">' + linkify(e.notes) + '</div>';
     h += '<div class="btn-row" style="margin-top:14px"><button class="btn btn-outline" data-act="report" data-equip="' + esc(e.id) + '">⚠ Report problem</button>' +
@@ -480,7 +564,15 @@
     h += '<div class="btn-row" style="margin-top:8px"><button class="btn btn-plain" data-act="addTask" data-equip="' + esc(e.id) + '">+ Recurring task</button>' +
       '<button class="btn btn-plain" data-act="addDoc" data-equip="' + esc(e.id) + '">+ Document</button></div>';
     if (isHoist(e)) h += '<button class="link" data-act="move" data-equip="' + esc(e.id) + '">Hoist moved? Change position ›</button>';
-    if (D.user.owner) h += '<button class="link" data-act="editEquip" data-equip="' + esc(e.id) + '">Edit details ›</button>';
+    if (fm && !formOut(e)) h += '<button class="link" data-act="formOut" data-equip="' + esc(e.id) + '">⛔ Mark out of service ›</button>';
+    if (fm && D.user.owner) h += '<button class="link" data-act="editForm" data-equip="' + esc(e.id) + '">Edit form ›</button>' +
+      '<button class="link" data-act="copyForm" data-equip="' + esc(e.id) + '">+ Add another copy of this form ›</button>';
+    else if (D.user.owner) h += '<button class="link" data-act="editEquip" data-equip="' + esc(e.id) + '">Edit details ›</button>';
+    if (fm) {
+      var sibs = formsHere().filter(function (x) { return x.form === e.form && x.cat === e.cat && x.id !== e.id; }).sort(byNum);
+      if (sibs.length) h += '<h2>Other copies <span class="count">' + sibs.length + '</span></h2><div class="chips wrap">' + sibs.map(function (x) {
+        return '<button class="chip' + (equipStatus(x.id) === 'red' ? ' bad' : '') + '" data-act="openEquip" data-id="' + esc(x.id) + '">' + esc(x.num) + '</button>'; }).join('') + '</div>';
+    }
 
     var iss = D.issues.filter(function (x) { return x.equip === id; });
     var open = iss.filter(function (x) { return x.status !== 'Closed'; });
@@ -488,7 +580,7 @@
     var ts = D.tasks.filter(function (t) { return t.equip === id; }).sort(function (a, b) { return taskState(a).n - taskState(b).n; });
     h += '<h2>Recurring tasks <span class="count">' + ts.length + '</span></h2>';
     h += ts.length ? '<div class="card">' + ts.map(function (t) { return taskRow(t, false); }).join('') + '</div>' : '<div class="sub">None yet.</div>';
-    if (D.parts) {
+    if (D.parts && !fm) {
       var sp = partsHere().filter(function (p) { return p.equip === id; }).sort(byItem);
       h += '<h2>Spare parts <span class="count">' + sp.length + '</span></h2>';
       h += sp.length ? '<div class="card">' + sp.map(partRow).join('') + '</div>' : '<div class="sub">None listed yet.</div>';
@@ -876,8 +968,10 @@
       '<div id="photoPrevs" class="prevs"></div>' +
       '<label class="btn btn-plain" style="margin:0">📷 Add photo<input type="file" accept="image/*" multiple data-photo hidden></label></div></div>';
   }
-  function equipSelect(selected, allowNone) {
-    var eq = D.equipment.filter(inPlant).slice().sort(function (a, b) {
+  function equipSelect(selected, allowNone, formOption) {
+    var picked = equipById(selected);
+    // forms are picked with their own two lists (category, then form), not mixed into the machine list
+    var eq = D.equipment.filter(function (e) { return inPlant(e) && (!isForm(e) || (!formOption && e.id === selected)); }).slice().sort(function (a, b) {
       return (a.type || '').localeCompare(b.type || '') || byLabel(a, b);
     });
     var groups = {};
@@ -888,10 +982,24 @@
         return '<option value="' + esc(e.id) + '"' + (e.id === selected ? ' selected' : '') + '>' + esc(label(e)) + '</option>';
       }).join('') + '</optgroup>';
     });
+    if (formOption && formsHere().length) h += '<optgroup label="Forms"><option value="__form"' + (isForm(picked) ? ' selected' : '') + '>A form (pick it below)…</option></optgroup>';
     if (canAddMachine()) h += '<option value="__new">+ Add a new machine…</option>';
-    return h + '</select>' + (canAddMachine() ? '<div id="newMachine" hidden>' +
+    return h + '</select>' + (formOption && formsHere().length ? formPicker(isForm(picked) ? picked : null) : '') + (canAddMachine() ? '<div id="newMachine" hidden>' +
       '<div class="field"><label>New machine name</label><input type="text" name="newName" placeholder="Example: Air compressor #2"></div>' +
       '<div class="field"><label>Type</label><select name="newType">' + EQUIP_TYPES.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></div></div>' : '');
+  }
+  // Report a problem on a form: pick the category, then the form. "Out of service" so nobody pours with it.
+  function formPicker(picked) {
+    var all = formsHere(), cats = formCats(all).filter(function (c) { return all.some(function (e) { return e.cat === c; }); });
+    return '<div id="formPick"' + (picked ? '' : ' hidden') + '><div class="field"><label>Which form?</label><select name="formCat">' +
+      '<option value="">Category…</option>' + cats.map(function (c) { return '<option' + (picked && picked.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><select name="formId">' + formOptions(picked ? picked.cat : '', picked ? picked.id : '') + '</select></div>' +
+      '<div class="field"><label class="check-line"><input type="checkbox" id="outBox"' + (picked && formOut(picked) ? ' checked disabled' : '') + '> ⛔ Out of service: nobody should use it until it’s fixed</label></div></div>';
+  }
+  function formOptions(cat, sel) {
+    var list = formsHere().filter(function (e) { return !cat || e.cat === cat; }).sort(byNum);
+    return '<option value="">' + (cat ? 'Pick the form…' : 'Pick a category first') + '</option>' + (cat ? list.map(function (e) {
+      return '<option value="' + esc(e.id) + '"' + (e.id === sel ? ' selected' : '') + '>' + esc(label(e)) + (formOut(e) ? ' (out of service)' : '') + '</option>'; }).join('') : '');
   }
   var EQUIP_TYPES = ['Batch plant', 'Mixer', 'Production', 'Hoist', 'Lifting', 'Mobile', 'Shop', 'Forms', 'Safety', 'Other'];
   // Only Mark adds machines from the pick lists (Mark 11/28: "let it just be me").
@@ -936,6 +1044,8 @@
   sheet.addEventListener('change', function (ev) {
     var el = ev.target;
     if (el.name === 'partId') { $('#partQtyWrap').hidden = !el.value || el.value === '__other'; $('#partOtherWrap').hidden = el.value !== '__other'; }
+    if (el.name === 'equip' && $('#formPick')) $('#formPick').hidden = el.value !== '__form';
+    if (el.name === 'formCat') sheet.querySelector('select[name=formId]').innerHTML = formOptions(el.value, '');
     if (el.name === 'equip' && $('#newMachine')) { $('#newMachine').hidden = el.value !== '__new'; if (el.value === '__new') $('input[name=newName]').focus(); }
     if (el.matches('[data-photo]') && el.files.length) {
       var files = Array.prototype.slice.call(el.files, 0, 8 - pendingPhotos.length);
@@ -955,10 +1065,15 @@
 
   function formReport(equip) {
     openSheet('<h3>Report a problem</h3><div class="sub">' + PLANTS[plant] + '. One line is enough. A photo helps.</div>' +
-      '<div class="field"><label>What machine?</label>' + equipSelect(equip, true) + '</div>' +
+      '<div class="field"><label>What machine or form?</label>' + equipSelect(equip, true, true) + '</div>' +
       '<div class="field"><label>What’s wrong?</label><textarea name="problem" placeholder="Example: water over-batching again, ran to 600 lb"></textarea></div>' +
       photoField(), function (v) {
         if (!v.problem) throw new Error('Say what’s wrong.');
+        if (v.equip === '__form') {
+          if (!v.formId) throw new Error('Pick which form.');
+          var out = $('#outBox') && $('#outBox').checked && !$('#outBox').disabled;
+          return api('reportIssue', { plant: plant, equip: v.formId, problem: v.problem, out: out, photo: pendingPhotos[0], photos: pendingPhotos });
+        }
         return withMachine(v).then(function (eqId) { return api('reportIssue', { plant: plant, equip: eqId, problem: v.problem, photo: pendingPhotos[0], photos: pendingPhotos }); });
       });
   }
@@ -1076,15 +1191,56 @@
     openSheet('<h3>✓ Close out the problem</h3><div class="sub">This is what makes the history useful next time.</div>' +
       '<div class="field"><label>What was actually wrong?</label><textarea name="cause" placeholder="Example: relay contacts sticking when hot"></textarea></div>' +
       '<div class="field"><label>What fixed it?</label><textarea name="fix" placeholder="Example: replaced relay 13K4"></textarea></div>' +
-      sparePartField(D.issues.find(function (i) { return i.id === id; })) +
+      sparePartField(D.issues.find(function (i) { return i.id === id; })) + backInField(id) +
       photoField('Photo of the fix'), function (v) {
         if (!v.fix) throw new Error('Say what fixed it.');
         var pid = v.partId && v.partId !== '__other' ? v.partId : '';
         if (v.partId === '__other' && !v.part) throw new Error('Type which part you used, or pick No.');
         return api('closeIssue', { issueId: id, cause: v.cause, fix: v.fix, part: pid ? '' : v.part, partId: pid, partQty: pid ? v.partQty : '',
+          backIn: !!($('#backInBox') && $('#backInBox').checked),
           photo: pendingPhotos[0], photos: pendingPhotos });
       });
     $('#saveBtn').textContent = 'Close out'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
+  }
+
+  // Closing a problem on a form that is out of service: put it back in service (checked unless they uncheck it).
+  function backInField(issueId) {
+    var x = D.issues.find(function (i) { return i.id === issueId; }), e = x && equipById(x.equip);
+    if (!formOut(e)) return '';
+    return '<div class="field"><label class="check-line"><input type="checkbox" id="backInBox" checked> Put form ' + esc(e.num) + ' back in service</label></div>';
+  }
+  function formOutSheet(id, out) {
+    var e = equipById(id);
+    openSheet('<h3>' + (out ? '⛔ Out of service: ' : '✓ Back in service: ') + esc(e.num) + '</h3><div class="sub">' + esc(e.form) + '. ' +
+      (out ? 'Everyone sees it in red so nobody uses it. If something is broken, Report problem is better: it does this too and Doug gets the details.' : 'Fixed and ready to use again.') + '</div>' +
+      '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="note" placeholder="' + (out ? 'Example: waiting on new bulkhead' : 'Example: welded the crack') + '"></div>', function (v) {
+        return api('formStatus', { id: id, out: out, note: v.note });
+      });
+    if (!out) $('#saveBtn').classList.replace('btn-red', 'btn-green');
+  }
+  // Owners add forms (one or several copies at once) and change a form's category, name, Form # and notes.
+  function formFormEdit(id, cat, copyOf) {
+    var e = id ? equipById(id) : copyOf ? equipById(copyOf) : { cat: cat || '', form: '', num: '', notes: '' };
+    var all = formsHere(), uniq = function (a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }).sort(function (p, q) { return p.localeCompare(q, undefined, { numeric: true }); }); };
+    var cats = uniq((D.formCats || []).concat(all.map(function (x) { return x.cat; }))), names = uniq(all.map(function (x) { return x.form; }));
+    openSheet('<h3>' + (id ? 'Edit form ' + esc(e.num) : copyOf ? 'Another copy of ' + esc(e.form) : 'Add a form at ' + PLANTS[plant]) + '</h3>' +
+      '<datalist id="formCatList">' + cats.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+      '<datalist id="formNameList">' + names.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+      '<div class="field"><label>Category <span class="hint">(its section on the Forms page)</span></label><input type="text" name="cat" list="formCatList" value="' + esc(e.cat === 'Other' ? '' : e.cat) + '" placeholder="Example: 3x4"></div>' +
+      '<div class="field"><label>Form <span class="hint">(copies share this name)</span></label><input type="text" name="form" list="formNameList" value="' + esc(e.form) + '" placeholder="Example: 3x4 box culvert"></div>' +
+      (id ? '' : '<div class="field"><label>How many?</label><input type="number" name="count" min="1" max="30" value="1"></div>') +
+      '<div class="field"><label>Form # <span class="hint">(the label on it; blank = the app numbers it)</span></label><input type="text" name="num" value="' + esc(id ? e.num : '') + '" placeholder="Example: 3X4-05"></div>' +
+      '<div class="field"><label class="check-line"><input type="checkbox" id="labeledBox"' + (id && !e.needsLabel ? ' checked' : '') + '> The Form # is marked on the form</label></div>' +
+      '<div class="field"><label>Notes <span class="hint">(optional)</span></label><textarea name="notes">' + esc(id ? e.notes || '' : '') + '</textarea></div>' +
+      (id ? '<button type="button" class="link" data-act="removeForm" data-id="' + esc(id) + '">Remove this form (scrapped or sold)</button>' : ''), function (v) {
+        if (!v.form) throw new Error('Name the form (example: 3x4 box culvert).');
+        var body = { id: id || '', plant: plant, cat: v.cat, form: v.form, num: v.num, notes: v.notes, labeled: $('#labeledBox').checked };
+        if (!id) body.count = v.count;
+        return api('formSave', body).then(function (r) {
+          if (!id && r.id && Number(v.count || 1) === 1) { stack.push({ kind: 'equip', id: r.id }); render(); }
+          return r;
+        });
+      });
   }
 
   function formReopen(id) {
@@ -1204,6 +1360,20 @@
       case 'openEquip': if (equipById(id)) go('equip', id); break;
       case 'openIssue': go('issue', id); break;
       case 'openHoists': go('hoists'); break;
+      case 'openForms': go('forms'); break;
+      case 'formCat':
+        if (formOpen[el.dataset.cat]) delete formOpen[el.dataset.cat]; else formOpen[el.dataset.cat] = 1;
+        store('monarch_formopen', JSON.stringify(formOpen)); render(); break;
+      case 'formOut': formOutSheet(eq, true); break;
+      case 'formIn': formOutSheet(eq, false); break;
+      case 'editForm': formFormEdit(eq); break;
+      case 'copyForm': formFormEdit(null, '', eq); break;
+      case 'addForm': formFormEdit(null, el.dataset.cat || ''); break;
+      case 'removeForm':
+        if (confirm('Remove this form from the list? (Its history stays in the Sheet.)')) {
+          api('formSave', { id: id, remove: true }).then(function (r) { closeSheet(); stack.pop(); render(); toast(r.message); }).catch(function (e) { toast(e.message, true); });
+        }
+        break;
       case 'unclamp': el.classList.toggle('clamp'); break;
       case 'done': formDone(id); break;
       case 'task': formTaskInfo(id); break;
@@ -1251,6 +1421,7 @@
   view.addEventListener('input', function (ev) {
     if (ev.target.id === 'searchBox') { search = ev.target.value; render(); }
     if (ev.target.id === 'invSearchBox') { invSearch = ev.target.value; render(); }
+    if (ev.target.id === 'formSearchBox') { formSearch = ev.target.value; render(); }
   });
   $('#refreshBtn').addEventListener('click', function () { load(false); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden && D && sheetWrap.hidden) load(true); });

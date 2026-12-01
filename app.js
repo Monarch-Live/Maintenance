@@ -625,9 +625,11 @@
     h += '<div class="btn-row" style="margin-top:8px"><button class="btn btn-plain" data-act="addTask" data-equip="' + esc(e.id) + '">+ Recurring task</button>' +
       '<button class="btn btn-plain" data-act="addDoc" data-equip="' + esc(e.id) + '">+ Document</button></div>';
     if (isHoist(e)) h += '<button class="link" data-act="move" data-equip="' + esc(e.id) + '">Hoist moved? Change position ›</button>';
-    if (fm && !formOut(e)) h += '<button class="link" data-act="formOut" data-equip="' + esc(e.id) + '">⛔ Mark out of service ›</button>';
-    if (fm && D.user.owner) h += '<button class="link" data-act="editForm" data-equip="' + esc(e.id) + '">Edit form ›</button>' +
-      '<button class="link" data-act="copyForm" data-equip="' + esc(e.id) + '">+ Add another copy of this form ›</button>';
+    // Mark 11/30: three separate buttons, not links that run together
+    if (fm && !formOut(e)) h += '<div class="btn-row" style="margin-top:8px"><button class="btn btn-outline" data-act="formOut" data-equip="' + esc(e.id) + '">⛔ Mark out of service</button></div>';
+    if (fm && D.user.owner) h += '<div class="btn-row" style="margin-top:8px"><button class="btn btn-plain" data-act="editForm" data-equip="' + esc(e.id) + '">✎ Edit form</button>' +
+      '<button class="btn btn-plain" data-act="copyForm" data-equip="' + esc(e.id) + '">⧉ Duplicate form</button></div>';
+    else if (fm) { /* staff: no edit */ }
     else if (D.user.owner) h += '<button class="link" data-act="editEquip" data-equip="' + esc(e.id) + '">Edit details ›</button>';
     if (fm) {
       var sibs = formsHere().filter(function (x) { return x.form === e.form && x.cat === e.cat && x.id !== e.id; }).sort(byNum);
@@ -1126,7 +1128,10 @@
   sheet.addEventListener('change', function (ev) {
     var el = ev.target;
     if (el.name === 'partId') { $('#partQtyWrap').hidden = !el.value || el.value === '__other'; $('#partOtherWrap').hidden = el.value !== '__other'; }
-    if (el.name === 'equip' && $('#formPick')) $('#formPick').hidden = el.value !== '__form';
+    if (el.name === 'equip' && $('#formPick')) {
+      $('#formPick').hidden = el.value !== '__form';
+      var pt = sheet.querySelector('textarea[name=problem]'); if (pt) pt.placeholder = el.value === '__form' ? pt.dataset.formex : MACHINE_PROBLEM_EX;
+    }
     if (el.name === 'formCat') sheet.querySelector('select[name=formId]').innerHTML = formOptions(el.value, '');
     if (el.name === 'equip' && $('#newMachine')) { $('#newMachine').hidden = el.value !== '__new'; if (el.value === '__new') $('input[name=newName]').focus(); }
     if (el.matches('[data-photo]') && el.files.length) {
@@ -1145,10 +1150,20 @@
     }
   });
 
+  // Examples on forms (Mark 11/30): one problem / fix pair, taking turns
+  var FORM_EX = [['clamp is broken', 'Clamp broken', 'Welded new clamp'], ['core does not expand fully', 'Hinge dirty and worn', 'Cleaned and repaired hinge']];
+  var formExN = 0;
+  function formEx() { return FORM_EX[(formExN++) % FORM_EX.length]; }
+  var MACHINE_PROBLEM_EX = 'Example: water over-batching again, ran to 600 lb';
   function formReport(equip) {
+    var fe = equipById(equip), onForm = isForm(fe), ex = formEx();
     openSheet('<h3>Report a problem</h3><div class="sub">' + PLANTS[plant] + '. One line is enough. A photo helps.</div>' +
-      '<div class="field"><label>What machine or form?</label>' + equipSelect(equip, true, true) + '</div>' +
-      '<div class="field"><label>What’s wrong?</label><textarea name="problem" placeholder="Example: water over-batching again, ran to 600 lb"></textarea></div>' +
+      // from a form's own page the form is already picked: no lists to go through
+      (onForm ? '<div class="picked">Form <b>' + esc(fe.num) + '</b> · ' + esc(fe.form) + '</div><input type="hidden" name="equip" value="__form"><input type="hidden" name="formId" value="' + esc(fe.id) + '">' +
+          '<div class="field"><label class="check-line"><input type="checkbox" id="outBox"' + (formOut(fe) ? ' checked disabled' : '') + '> ⛔ Out of service: nobody should use it until it’s fixed</label></div>'
+        : '<div class="field"><label>What machine or form?</label>' + equipSelect(equip, true, true) + '</div>') +
+      '<div class="field"><label>What’s wrong?</label><textarea name="problem" data-formex="Example: ' + esc(ex[0]) + '" placeholder="' +
+        (onForm ? 'Example: ' + esc(ex[0]) : MACHINE_PROBLEM_EX) + '"></textarea></div>' +
       photoField(), function (v) {
         if (!v.problem) throw new Error('Say what’s wrong.');
         if (v.equip === '__form') {
@@ -1270,9 +1285,10 @@
   }
 
   function formClose(id) {
+    var xi = D.issues.find(function (i) { return i.id === id; }), onForm = isForm(xi && equipById(xi.equip)), ex = onForm ? formEx() : null;
     openSheet('<h3>✓ Close out the problem</h3><div class="sub">This is what makes the history useful next time.</div>' +
-      '<div class="field"><label>What was actually wrong?</label><textarea name="cause" placeholder="Example: relay contacts sticking when hot"></textarea></div>' +
-      '<div class="field"><label>What fixed it?</label><textarea name="fix" placeholder="Example: replaced relay 13K4"></textarea></div>' +
+      '<div class="field"><label>What was actually wrong?</label><textarea name="cause" placeholder="Example: ' + (ex ? esc(ex[1]) : 'relay contacts sticking when hot') + '"></textarea></div>' +
+      '<div class="field"><label>What fixed it?</label><textarea name="fix" placeholder="Example: ' + (ex ? esc(ex[2]) : 'replaced relay 13K4') + '"></textarea></div>' +
       sparePartField(D.issues.find(function (i) { return i.id === id; })) + backInField(id) +
       photoField('Photo of the fix'), function (v) {
         if (!v.fix) throw new Error('Say what fixed it.');

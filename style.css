@@ -219,3 +219,4 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 body.has-jobbar .toast { bottom: calc(var(--tabs-h) + 70px + env(safe-area-inset-bottom)); }
 body.has-jobbar #view { padding-bottom: 60px; }
 .row.sending { opacity: .5; }
+.picked { background: #F4F0EA; border-radius: 10px; padding: 10px 12px; margin: 10px 0 4px; font-size: 16px; }

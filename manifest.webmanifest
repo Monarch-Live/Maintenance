@@ -1,6 +1,6 @@
 {
-  "name": "Monarch Maintenance",
-  "short_name": "Maintenance",
+  "name": "Monarch Live",
+  "short_name": "Monarch Live",
   "scope": "./",
   "display": "standalone",
   "background_color": "#C8102E",

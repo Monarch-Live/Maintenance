@@ -1,4 +1,4 @@
-/* Monarch Maintenance - phone app.  Plain JavaScript, no build step. */
+/* Monarch Live (maintenance, parts, deliveries) - phone app.  Plain JavaScript, no build step. */
 (function () {
   'use strict';
 
@@ -22,6 +22,7 @@
   var invOpen = {}; // category sections the person has opened (Mark 11/29: collapsible)
   try { invOpen = JSON.parse(store('monarch_invopen') || '{}') || {}; } catch (e) { invOpen = {}; }
   var formSearch = '';
+  var delSearch = '';
   var formOpen = {}; // form categories the person has opened
   try { formOpen = JSON.parse(store('monarch_formopen') || '{}') || {}; } catch (e) { formOpen = {}; }
   var showLater = false;
@@ -208,6 +209,7 @@
       if (hit) { plant = hit.plant; tab = 'equipment'; stack = [{ kind: 'equip', id: hit.id }]; }
       else setTimeout(function () { toast('That hoist sticker isn\u2019t on your plant list.', true); }, 300);
     }
+    if (D.sections && !D.sections.maint && tab !== 'deliveries') { tab = 'deliveries'; stack = []; }
     if (QRMODE) { if (!plant || D.user.plants.indexOf(plant) < 0) plant = D.user.plants[0]; render(); return; } // don't keep a sticker visit as this phone's data
     try { localStorage.setItem('monarch_data', JSON.stringify(d)); } catch (e) { /* storage full: fine */ }
     if (!plant || D.user.plants.indexOf(plant) < 0) plant = D.user.plants[0];
@@ -294,10 +296,19 @@
     $('#badgeTodo').textContent = overdue || '';
     $('#badgeProblems').textContent = openIssuesHere().length || '';
     $('#badgeInv').textContent = (D.parts ? needsOrder().length : 0) || '';
-    document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
+    // Monarch Live (Mark 12/1): the Users tab says who sees Maintenance and who sees Deliveries
+    var sec = D.sections || { maint: true, del: false }, shown = 0;
+    document.querySelectorAll('.tabs button').forEach(function (b) {
+      var isDel = b.dataset.tab === 'deliveries';
+      b.hidden = isDel ? !sec.del : !sec.maint; if (!b.hidden) shown++;
+      b.classList.toggle('on', b.dataset.tab === tab);
+    });
+    if ($('#badgeDel')) $('#badgeDel').textContent = sec.del ? (unclaimedHere().length || '') : '';
+    $('#topTitle').textContent = tab === 'deliveries' && !stack.length ? 'Deliveries' : sec.maint ? 'Maintenance' : 'Deliveries';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
-    $('#tabs').hidden = !!D.user.contractor;
+    $('#tabs').hidden = !!D.user.contractor || shown < 2;
+    document.body.classList.toggle('no-tabs', !!D.user.contractor || shown < 2);
     document.body.classList.toggle('contractor', !!D.user.contractor);
     if (D.user.contractor && !top) html += D.user.qrEquip ? equipPage(D.user.qrEquip) : hoistsPage();
     else if (top && top.kind === 'equip') html += equipPage(top.id);
@@ -307,8 +318,9 @@
     else if (tab === 'todo') html += todoPage();
     else if (tab === 'equipment') html += equipmentPage();
     else if (tab === 'inventory') html += inventoryPage();
+    else if (tab === 'deliveries') html += deliveriesPage();
     else html += problemsPage();
-    var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
+    var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox|delSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
     view.innerHTML = html;
     if (keepFocus) { var sb = $('#' + keepFocus); if (sb) { sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); } }
   }
@@ -988,6 +1000,131 @@
       '<div class="field" id="partOtherWrap" hidden><label>Which part?</label><input type="text" name="part" placeholder="Example: 1/2 in air hose"></div>';
   }
 
+  // ------------------------------------------------------------ deliveries (Monarch Live, from Orders Arrived)
+  // Waiting on something -> it comes in -> whoever unloads it taps where it went + a photo -> whoever ordered it is emailed.
+  // Nobody listed it -> Unclaimed, and the owner taps "That's mine". No "picked up" step (Mark 12/1).
+  function delsHere() { return (D.deliveries || []).filter(inPlant); }
+  function delById(id) { return (D.deliveries || []).find(function (x) { return x.id === id; }); }
+  function unclaimedHere() { return delsHere().filter(function (x) { return x.status === 'Here' && x.unclaimed; }); }
+  function locsHere() { return (D.locations && D.locations[plant]) || []; }
+  function timeText(ms) {
+    if (!ms) return '';
+    var d = new Date(ms), h = d.getHours(), m = d.getMinutes();
+    var day = localToday() === (d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')) ? 'Today' : DOW[d.getDay()] + ' ' + (d.getMonth() + 1) + '/' + d.getDate();
+    return day + ' ' + ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' am' : ' pm');
+  }
+  function whereText(x) { return x.loc + (x.spot ? ' – ' + x.spot : ''); }
+  function delText(x) { return [x.item, x.from, x.by, x.loc, x.spot, x.recBy, x.notes].join(' ').toLowerCase(); }
+  function delRow(x) {
+    var mine = sameName(x.by, D.user.name), meta, dot;
+    if (x.status === 'Waiting') {
+      dot = 'amber';
+      meta = [x.from ? 'from ' + esc(x.from) : '', mine ? '<b>you</b>' : esc(x.by), x.added ? 'added ' + short(x.added) : ''].filter(Boolean).join(' · ');
+    } else {
+      dot = x.unclaimed ? 'red' : 'green';
+      meta = '<span class="when ' + (x.unclaimed ? 'overdue' : 'ok') + '" style="color:' + (x.unclaimed ? '' : 'var(--ink)') + '">' + esc(whereText(x)) + '</span> · ' + esc(timeText(x.arrived)) +
+        (x.unclaimed ? ' · <b class="red-t">unclaimed</b>' : ' · ' + (mine ? '<b>yours</b>' : esc(x.by || '')));
+    }
+    var th = x.photo && x.status === 'Here' ? '<img class="del-th" loading="lazy" alt="" src="' + esc(thumbUrl(photoLinks(x.photo)[0] || '')) + '">' : '<span class="chev">›</span>';
+    return '<button class="row" data-act="delOpen" data-id="' + esc(x.id) + '"><span class="dot ' + dot + '"></span><span class="main"><div class="title">' + esc(x.item) + '</div>' +
+      '<div class="meta">' + meta + '</div></span>' + th + '</button>';
+  }
+  function byArrived(a, b) { return (b.arrived || 0) - (a.arrived || 0); }
+  function byAdded(a, b) { return String(b.added || '').localeCompare(String(a.added || '')) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }); }
+  function deliveriesPage() {
+    var h = '<div class="sub">Deliveries · ' + PLANTS[plant] + '</div>';
+    h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' +
+      '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ I’m waiting on a delivery</button>';
+    var all = delsHere(), q = delSearch.trim().toLowerCase();
+    h += '<input id="delSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search deliveries…" value="' + esc(delSearch) + '" autocomplete="off">';
+    if (q) {
+      var words = q.split(/\s+/);
+      var hits = all.filter(function (x) { var t = delText(x); return words.every(function (w) { return t.indexOf(w) >= 0; }); })
+        .sort(function (a, b) { return (a.status === 'Waiting' ? 0 : 1) - (b.status === 'Waiting' ? 0 : 1) || byArrived(a, b) || byAdded(a, b); });
+      return h + (hits.length ? '<div class="card" style="margin-top:10px">' + hits.slice(0, 100).map(delRow).join('') + '</div>' : '<div class="empty">Nothing found for “' + esc(delSearch) + '”.</div>');
+    }
+    var un = unclaimedHere().sort(byArrived);
+    if (un.length) h += '<h2 class="red">Unclaimed <span class="count">' + un.length + '</span></h2><div class="card">' + un.map(delRow).join('') + '</div>' +
+      '<div class="sub" style="margin-top:6px">Came in, but nobody was waiting on it. Yours? Tap it, then That’s mine.</div>';
+    var wait = all.filter(function (x) { return x.status === 'Waiting'; });
+    var mineW = wait.filter(function (x) { return sameName(x.by, D.user.name); }).sort(byAdded), others = wait.filter(function (x) { return !sameName(x.by, D.user.name); }).sort(byAdded);
+    h += '<h2 class="amber">Waiting on <span class="count">' + wait.length + '</span></h2>' +
+      (wait.length ? '<div class="card">' + mineW.concat(others).map(delRow).join('') + '</div>' : '<div class="empty">Nothing on the list.</div>');
+    var cutoff = Date.now() - 30 * 864e5;
+    var came = all.filter(function (x) { return x.status === 'Here' && !x.unclaimed && x.arrived > cutoff; }).sort(byArrived);
+    h += '<h2>Came in <span class="count">' + came.length + '</span></h2>' +
+      (came.length ? '<div class="card">' + came.map(delRow).join('') + '</div>' : '<div class="empty">Nothing in the last 30 days.</div>') +
+      '<div class="sub" style="margin-top:8px">Last 30 days. Older deliveries: use Search.</div>';
+    return h;
+  }
+
+  // Tap a delivery: what it is, where it went, the photo, and what you can do with it.
+  function formDelivery(id) {
+    var x = delById(id); if (!x) return;
+    var mine = sameName(x.by, D.user.name);
+    var facts = [['From', x.from], ['For', x.unclaimed ? '' : (mine ? 'You' : x.by)], ['Added', x.added ? full(x.added) : ''],
+                 ['Came in', x.arrived ? timeText(x.arrived) : ''], ['Marked in by', x.recBy], ['Order', x.orderId]].filter(function (f) { return f[1]; });
+    var h = '<h3>' + esc(x.item) + '</h3><div class="sub">' + PLANTS[x.plant] + '</div>' +
+      (x.status === 'Here' ? '<div class="order-box ' + (x.unclaimed ? 'red' : 'green') + '">' + (x.unclaimed ? 'Unclaimed · ' : '') + 'It’s in <b>' + esc(whereText(x)) + '</b></div>'
+                           : '<div class="order-box amber">Not here yet</div>') +
+      (facts.length ? '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>' : '') +
+      (x.photo ? photoThumbs(x.photo) : '') + (x.notes ? '<div class="notes clamp" data-act="unclamp" style="margin-top:8px">' + linkify(x.notes) + '</div>' : '');
+    h += '<div class="btn-row" style="margin-top:12px">';
+    if (x.status === 'Waiting') h += '<button type="button" class="btn btn-green" data-act="delPick" data-id="' + esc(x.id) + '">📦 It came in</button>';
+    if (x.unclaimed) h += '<button type="button" class="btn btn-red" data-act="delClaim" data-id="' + esc(x.id) + '">That’s mine</button>';
+    h += '</div>';
+    if (x.status === 'Waiting' && (mine || D.user.owner)) h += '<button type="button" class="link" data-act="delRemove" data-id="' + esc(x.id) + '">Not coming: take it off the list</button>';
+    if (x.status === 'Here' && (sameName(x.recBy, D.user.name) || D.user.owner) && Date.now() - x.arrived < 7 * 864e5)
+      h += '<button type="button" class="link" data-act="delUndo" data-id="' + esc(x.id) + '">' + (x.unclaimed ? 'Logged by mistake: take it off' : 'Marked in by mistake: undo') + '</button>';
+    openSheet(h, function () { return null; });
+    $('#saveBtn').hidden = true; sheet.querySelector('[data-act=cancel]').textContent = 'Close';
+  }
+
+  // "Something came in": find it on the waiting list, or say it isn't on the list.
+  function formCameIn() {
+    var wait = delsHere().filter(function (x) { return x.status === 'Waiting'; }).sort(function (a, b) { return String(a.item).localeCompare(String(b.item), undefined, { numeric: true }); });
+    var h = '<h3>📦 What came in?</h3><div class="sub">' + PLANTS[plant] + '. Tap it on the list.</div>' +
+      (wait.length > 6 ? '<input id="delPickBox" class="search" type="search" placeholder="Type to find it…" autocomplete="off" style="margin-bottom:10px">' : '') +
+      (wait.length ? '<div class="card pick-list">' + wait.map(function (x) {
+        return '<button type="button" class="row" data-act="delPick" data-id="' + esc(x.id) + '" data-text="' + esc(delText(x)) + '"><span class="main"><div class="title">' + esc(x.item) + '</div>' +
+          '<div class="meta">' + [x.from ? 'from ' + esc(x.from) : '', esc(x.by)].filter(Boolean).join(' · ') + '</div></span><span class="chev">›</span></button>'; }).join('') + '</div>'
+        : '<div class="empty">Nobody is waiting on anything right now.</div>') +
+      '<button type="button" class="btn btn-outline btn-block" data-act="delNew" style="margin-top:12px">It’s not on the list</button>';
+    openSheet(h, function () { return null; });
+    $('#saveBtn').hidden = true;
+  }
+
+  // Where did you put it? (+ photo). id = a waiting delivery, or none for something that wasn't on the list.
+  function formDelReceive(id) {
+    var x = id ? delById(id) : null, locs = locsHere();
+    var h = '<h3>' + (x ? '📦 ' + esc(x.item) : 'Not on the list') + '</h3><div class="sub">' + (x ? (x.from ? 'From ' + esc(x.from) + ' · ' : '') + 'for ' + esc(x.by) :
+        PLANTS[plant] + '. It gets logged as unclaimed so the owner can claim it.') + '</div>' +
+      (x ? '' : '<div class="field"><label>What is it? <span class="hint">(roughly is fine)</span></label><input type="text" name="item" placeholder="Example: 2 boxes of gaskets"></div>' +
+               '<div class="field"><label>Who is it from? <span class="hint">(optional, from the label)</span></label><input type="text" name="from" placeholder="Example: Grainger"></div>') +
+      '<div class="field"><label>Where did you put it?</label><input type="hidden" name="loc" value=""><div class="loc-pick">' +
+      locs.map(function (l) { return '<button type="button" class="btn btn-plain" data-act="pickLoc" data-loc="' + esc(l) + '">' + esc(l) + '</button>'; }).join('') +
+      '</div></div>' +
+      '<div class="field"><label>Exact spot <span class="hint">(optional)</span></label><input type="text" name="spot" placeholder="Example: top shelf by the door"></div>' +
+      photoField('Photo of it');
+    openSheet(h, function (v) {
+      if (!x && !v.item) throw new Error('Say what it is, even roughly.');
+      if (!v.loc) throw new Error('Tap where you put it.');
+      if (x) return api('delReceive', { id: x.id, loc: v.loc, spot: v.spot, photo: pendingPhotos[0], photos: pendingPhotos });
+      return api('delUnclaimed', { plant: plant, item: v.item, from: v.from, loc: v.loc, spot: v.spot, photo: pendingPhotos[0], photos: pendingPhotos });
+    });
+    $('#saveBtn').textContent = 'Save'; $('#saveBtn').classList.replace('btn-red', 'btn-green');
+  }
+
+  function formDelAdd() {
+    openSheet('<h3>I’m waiting on a delivery</h3><div class="sub">' + PLANTS[plant] + '. When it comes in you get an email with where it was put and a photo.</div>' +
+      '<div class="field"><label>What is it?</label><input type="text" name="item" placeholder="Example: anchor bolts for the Blank Street job"></div>' +
+      '<div class="field"><label>Coming from <span class="hint">(company)</span></label><input type="text" name="from" placeholder="Example: Grainger"></div>', function (v) {
+        if (!v.item) throw new Error('Say what you’re waiting on.');
+        return api('delAdd', { plant: plant, item: v.item, from: v.from });
+      });
+    $('#saveBtn').textContent = 'Add to the list';
+  }
+
   // ------------------------------------------------------------ forms (bottom sheet)
   var sheetWrap = $('#sheetWrap'), sheet = $('#sheet');
   var pendingPhotos = [], pendingFile = null;
@@ -1508,6 +1645,22 @@
         if (ci) ci.value = Math.max(0, (Number(ci.value) || 0) + Number(el.dataset.d));
         break;
       case 'addTaskNote': addTaskNote(id); break;
+      case 'delCameIn': formCameIn(); break;
+      case 'delAdd': formDelAdd(); break;
+      case 'delOpen': formDelivery(id); break;
+      case 'delPick': formDelReceive(id); break;
+      case 'delNew': formDelReceive(null); break;
+      case 'pickLoc':
+        sheet.querySelectorAll('[data-act=pickLoc]').forEach(function (b) { b.classList.toggle('on', b === el); });
+        sheet.querySelector('input[name=loc]').value = el.dataset.loc; break;
+      case 'delClaim':
+        api('delClaim', { id: id }).then(function (r) { closeSheet(); toast(r.message); }).catch(function (e) { toast(friendlyErr(e), true); }); break;
+      case 'delUndo':
+        if (confirm('Undo this? It goes back on the waiting list.')) api('delUndo', { id: id }).then(function (r) { closeSheet(); toast(r.message); }).catch(function (e) { toast(friendlyErr(e), true); });
+        break;
+      case 'delRemove':
+        if (confirm('Take this off the waiting list?')) api('delRemove', { id: id }).then(function (r) { closeSheet(); toast(r.message); }).catch(function (e) { toast(friendlyErr(e), true); });
+        break;
       case 'removeTask':
         if (confirm('Remove this task? (It stays in the Sheet, marked Active = NO.)')) {
           api('editTask', { taskId: id, remove: true }).then(function (r) { closeSheet(); toast(r.message); }).catch(function (e) { toast(e.message, true); });
@@ -1520,6 +1673,12 @@
     if (ev.target.id === 'searchBox') { search = ev.target.value; render(); }
     if (ev.target.id === 'invSearchBox') { invSearch = ev.target.value; render(); }
     if (ev.target.id === 'formSearchBox') { formSearch = ev.target.value; render(); }
+    if (ev.target.id === 'delSearchBox') { delSearch = ev.target.value; render(); }
+  });
+  sheet.addEventListener('input', function (ev) {
+    if (ev.target.id !== 'delPickBox') return;
+    var words = ev.target.value.trim().toLowerCase().split(/\s+/);
+    sheet.querySelectorAll('.pick-list [data-text]').forEach(function (b) { b.hidden = !words.every(function (w) { return b.dataset.text.indexOf(w) >= 0; }); });
   });
   $('#refreshBtn').addEventListener('click', function () { load(false); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden && D && sheetWrap.hidden) load(true); });

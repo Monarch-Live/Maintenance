@@ -129,14 +129,75 @@
       req = fetch(API + (API.indexOf('?') < 0 ? '?' : '&') + 'action=load&' + (QRMODE ? 'q=' + encodeURIComponent(QR) : 'u=' + encodeURIComponent(TOKEN)), { redirect: 'follow' });
     } else {
       var body = Object.assign(QRMODE ? { action: action, q: QR } : { action: action, u: TOKEN }, payload || {});
+      var key = pendKey(action, body);
+      if (key && pending[key]) return Promise.reject(new Error('Still sending that one. Give it a few seconds.'));
+      if (curJob && !body.rid) { body.rid = curJob.rid + '-' + (curJob.n++); }
+      if (body.rid) outboxAdd({ rid: body.rid, action: action, payload: body, label: curJob ? curJob.label : '', at: Date.now() });
+      if (key) pending[key] = 1;
+      apiStarted++;
       // text/plain avoids a CORS preflight, which Apps Script cannot answer
       req = fetch(API, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
     }
+    var done = function () { if (key) delete pending[key]; };
     return req.then(function (r) { return r.json(); }).then(function (res) {
+      done();
+      if (body && body.rid) outboxRemove(body.rid); // the script answered (saved, or said why not): nothing to resend
       if (!res.ok) { var e = new Error(res.error || 'Something went wrong'); e.code = res.code; throw e; }
       if (res.data) setData(res.data);
       return res;
-    });
+    }, function (e) { done(); throw e; });
+  }
+
+  // ------------------------------------------------------------ saving in the background (Mark 11/30)
+  // Save closes the form right away and a "Sending…" bar shows at the bottom while the Sheet is updated; you can keep
+  // using the app. If it fails, the bar turns red and stays until you tap it: the form comes back exactly as you filled
+  // it in, with the reason, so you can Save again or Cancel. Each save carries an id (rid) so sending it twice only
+  // saves once. Saves the phone never heard back about are kept on the phone and sent again when the app next opens.
+  var pending = {}, jobs = [], curJob = null, apiStarted = 0, resent = false;
+  function pendKey(action, b) {
+    var id = b.taskId || b.issueId || b.partId || b.orderId || (action === 'formStatus' ? b.id : '');
+    return id ? action + ':' + id : '';
+  }
+  function newRid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function outbox() { try { return JSON.parse(store('monarch_outbox') || '[]') || []; } catch (e) { return []; } }
+  function outboxSave(list) {
+    try { localStorage.setItem('monarch_outbox', JSON.stringify(list)); }
+    catch (e) { try { localStorage.setItem('monarch_outbox', JSON.stringify(list.map(function (x) { // too big (photos): keep the words at least
+      var p = Object.assign({}, x.payload); delete p.photo; delete p.photos; delete p.file; return Object.assign({}, x, { payload: p }); }))); } catch (e2) { /* give up */ } }
+  }
+  function outboxAdd(x) { var l = outbox().filter(function (o) { return o.rid !== x.rid; }); l.push(x); outboxSave(l); }
+  function outboxRemove(rid) { var l = outbox(), m = l.filter(function (o) { return o.rid !== rid; }); if (m.length !== l.length) outboxSave(m); }
+  // App opened again: send what never got an answer last time (the id makes sure nothing is saved twice).
+  function resendOutbox() {
+    var list = outbox().filter(function (o) { return Date.now() - o.at < 5 * 3600 * 1000; });
+    outboxSave(list);
+    list.reduce(function (pr, o) {
+      return pr.then(function () {
+        return api(o.action, o.payload).then(function (r) { toast('✓ Sent from before: ' + (o.label || r.message || 'saved')); })
+          .catch(function (e) { if (!/fetch|network|load failed/i.test(e.message)) toast('Not saved from before (' + (o.label || o.action) + '): ' + e.message, true); });
+      });
+    }, Promise.resolve());
+  }
+  function friendlyErr(e) { return /Failed to fetch|NetworkError|Load failed/.test(e.message) ? 'No connection.' : e.message; }
+  function renderJobs() {
+    var bar = $('#jobBar');
+    if (!bar) { bar = document.createElement('button'); bar.id = 'jobBar'; bar.type = 'button'; document.body.appendChild(bar); bar.onclick = reopenJob; }
+    var failed = jobs.filter(function (j) { return j.failed; }), sending = jobs.length - failed.length;
+    bar.hidden = !jobs.length;
+    document.body.classList.toggle('has-jobbar', !!jobs.length);
+    bar.className = 'jobbar' + (failed.length ? ' bad' : '');
+    bar.innerHTML = failed.length ? '⚠ <b>Not saved:</b> ' + esc(failed[0].label) + '. ' + esc(failed[0].error) + ' <u>Tap to fix</u>' + (failed.length > 1 ? ' (+' + (failed.length - 1) + ')' : '')
+      : '<span class="jb-spin"></span> Sending' + (sending > 1 ? ' ' + sending + ' things' : ': ' + esc(jobs[0] ? jobs[0].label : '')) + '…';
+  }
+  function reopenJob() {
+    var j = jobs.find(function (x) { return x.failed; });
+    if (!j) return;
+    if (!sheetWrap.hidden) { toast('Finish or cancel the open form first.', true); return; }
+    jobs.splice(jobs.indexOf(j), 1); renderJobs();
+    sheet.innerHTML = ''; sheet.appendChild(j.form); sheetWrap.hidden = false;
+    pendingPhotos = j.photos; pendingFile = j.file; renderPrevs();
+    var btn = $('#saveBtn', j.form); btn.disabled = false; btn.textContent = j.saveText;
+    var er = $('#formErr', j.form); er.hidden = false; er.textContent = j.error + ' Tap ' + j.saveText + ' to try again.';
   }
 
   function setData(d) {
@@ -155,7 +216,7 @@
 
   function load(quiet) {
     var btn = $('#refreshBtn'); btn.classList.add('spin');
-    return api('load').then(function () { D.offline = false; render(); setTimeout(maybeAskPhone, 450); })
+    return api('load').then(function () { D.offline = false; render(); setTimeout(maybeAskPhone, 450); if (!resent) { resent = true; if (!QRMODE) resendOutbox(); } })
       .catch(function (e) {
         if (e.code === 'BADTOKEN' && QRMODE) return showMessage('Sticker not recognized', 'This hoist sticker isn\u2019t on Monarch\u2019s list any more. Please let Monarch know, or use the hoist link Monarch gave you.');
         if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return askForLink('Link not recognized', 'This app tried the code <b>' + esc(TOKEN) + '</b>, which isn\u2019t on the list.'); }
@@ -284,7 +345,7 @@
   // ---- To do
   function taskRow(t, showEquip) {
     var st = taskState(t);
-    return '<div class="row ' + (st.cls === 'ok' ? '' : st.cls) + '">' +
+    return '<div class="row ' + (st.cls === 'ok' ? '' : st.cls) + (pending['completeTask:' + t.id] ? ' sending' : '') + '">' +
       '<button class="main" style="background:none;border:0;padding:0;text-align:left" data-act="task" data-id="' + esc(t.id) + '">' +
       '<div class="title">' + esc(t.task) + ' <span class="freq">· ' + freqText(t) + '</span></div>' +
       '<div class="meta">' + (showEquip ? esc(equipName(t.equip)) + ' · ' : '') + '<span class="when ' + st.cls + '">' + st.text + '</span>' +
@@ -645,7 +706,7 @@
         if (!v.phone) throw new Error('Type your cell number.');
         if (!$('#consentBox').checked) throw new Error('Check the box to agree to texts.');
         return api('savePhone', { phone: v.phone, consent: true });
-      });
+      }, { wait: true });
     var cancel = sheet.querySelector('[data-act=cancel]'); if (cancel) cancel.textContent = 'Not now';
   }
 
@@ -759,8 +820,8 @@
     if (!n.p) return orderRow(n.o);
     var s = stockOf(n.p);
     return '<button class="row overdue" data-act="part" data-id="' + esc(n.p.id) + '"><span class="main"><div class="title">' + esc(n.p.item) + '</div>' +
-      '<div class="meta"><span class="when overdue">' + s.on + ' left' + (s.min ? ' (reorder at ' + s.min + ')' : '') + '</span>' +
-      (n.o ? ' · ' + esc(orderText(n.o)) : ' · nobody has requested it yet') + (n.p.equip ? ' · ' + esc(equipName(n.p.equip)) : '') + '</div></span><span class="chev">›</span></button>';
+      '<div class="meta">' + (s.on === null ? '' : '<span class="when overdue">' + s.on + ' left' + (s.min ? ' (reorder at ' + s.min + ')' : '') + '</span>') +
+      (n.o ? (s.on === null ? '' : ' · ') + esc(orderText(n.o)) : ' · nobody has requested it yet') + (n.p.equip ? ' · ' + esc(equipName(n.p.equip)) : '') + '</div></span><span class="chev">›</span></button>';
   }
 
   function inventoryPage() {
@@ -929,7 +990,9 @@
   var sheetWrap = $('#sheetWrap'), sheet = $('#sheet');
   var pendingPhotos = [], pendingFile = null;
 
-  function openSheet(html, onSubmit) {
+  // opts.wait = stay on the form until it's saved (used where the app then opens what was just added)
+  function openSheet(html, onSubmit, opts) {
+    opts = opts || {};
     pendingPhotos = []; pendingFile = null;
     sheet.innerHTML = '<form novalidate>' + html + '<div class="err" id="formErr" hidden></div><div class="sheet-actions">' +
       '<button type="button" class="btn btn-plain" data-act="cancel">Cancel</button><button type="submit" class="btn btn-red" id="saveBtn">Save</button></div></form>';
@@ -941,16 +1004,35 @@
       ev.preventDefault();
       var vals = {};
       Array.prototype.forEach.call(form.elements, function (el) { if (el.name) vals[el.name] = el.value.trim(); });
-      var btn = $('#saveBtn'); btn.disabled = true; btn.textContent = 'Saving…';
-      $('#formErr').hidden = true;
+      var btn = $('#saveBtn', form), saveText = btn.textContent;
+      $('#formErr', form).hidden = true;
+      // run the form's own checks first; if it starts talking to the Sheet, the rest happens in the background
+      var job = { rid: form._rid || (form._rid = newRid()), n: 0, label: ($('h3', form) || {}).textContent || 'Saving', form: form,
+                  photos: pendingPhotos.slice(), file: pendingFile, saveText: saveText };
+      var before = apiStarted, pr;
+      curJob = opts.wait ? null : job;
+      try { pr = Promise.resolve(onSubmit(vals)); } catch (e) { pr = Promise.reject(e); }
+      curJob = null;
+      if (!opts.wait && apiStarted > before) {
+        jobs.push(job); renderJobs();
+        sheetWrap.hidden = true; if (form.parentNode === sheet) sheet.removeChild(form);
+        pr.then(function (res) {
+          jobs.splice(jobs.indexOf(job), 1); renderJobs();
+          toast('✓ ' + ((res && res.message) || 'Saved.'));
+        }).catch(function (e) {
+          job.failed = true; job.error = friendlyErr(e); renderJobs();
+        });
+        return;
+      }
+      btn.disabled = true; btn.textContent = 'Saving…';
       var busyTimer = setTimeout(function () { showBusy(pendingPhotos.length ? 'Saving photos…' : 'Saving…'); }, 250);
-      Promise.resolve().then(function () { return onSubmit(vals); }).then(function (res) {
+      pr.then(function (res) {
         clearTimeout(busyTimer); hideBusy();
         closeSheet(); if (res && res.message) toast(res.message);
       }).catch(function (e) {
         clearTimeout(busyTimer); hideBusy();
-        btn.disabled = false; btn.textContent = 'Save';
-        var er = $('#formErr'); er.hidden = false;
+        btn.disabled = false; btn.textContent = saveText;
+        var er = $('#formErr', form); er.hidden = false;
         er.textContent = /Failed to fetch|NetworkError|Load failed/.test(e.message) ? 'No connection. Try again when you have signal.' : e.message;
       });
     };
@@ -1240,7 +1322,7 @@
           if (!id && r.id && Number(v.count || 1) === 1) { stack.push({ kind: 'equip', id: r.id }); render(); }
           return r;
         });
-      });
+      }, { wait: !id });
   }
 
   function formReopen(id) {
@@ -1273,7 +1355,7 @@
         return id ? api('editEquipment', Object.assign({ id: id }, v)) : api('addEquipment', Object.assign({ plant: plant }, v)).then(function (r) {
           if (r.id) { stack = [{ kind: 'equip', id: r.id }]; render(); } return r;
         });
-      });
+      }, { wait: !id });
   }
 
   // ------------------------------------------------------------ photo viewer (full screen, pinch to zoom)
@@ -1375,7 +1457,7 @@
         }
         break;
       case 'unclamp': el.classList.toggle('clamp'); break;
-      case 'done': formDone(id); break;
+      case 'done': if (pending['completeTask:' + id]) toast('Still sending that one…'); else formDone(id); break;
       case 'task': formTaskInfo(id); break;
       case 'report': formReport(eq); break;
       case 'addTask': formAddTask(eq); break;

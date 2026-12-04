@@ -1034,7 +1034,8 @@
   function deliveriesPage() {
     var h = '<div class="sub">Deliveries · ' + PLANTS[plant] + '</div>';
     h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' +
-      '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ I’m waiting on a delivery</button>';
+      // Receive only (forklift drivers, Mark 12/4): they mark things in but don't add to the waiting list
+      (D.sections && D.sections.add === false ? '' : '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ I’m waiting on a delivery</button>');
     var all = delsHere(), q = delSearch.trim().toLowerCase();
     h += '<input id="delSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search deliveries…" value="' + esc(delSearch) + '" autocomplete="off">';
     if (q) {

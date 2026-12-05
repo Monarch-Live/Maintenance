@@ -786,12 +786,33 @@
   function openOrderFor(p) { return ordersHere().find(function (o) { return isOpen(o) && o.partId === p.id; }); }
   function byItem(a, b) { return String(a.item).localeCompare(String(b.item), undefined, { numeric: true }); }
   function partText(p) { return [p.item, p.part, p.supplier, p.notes, p.cat, p.equip ? equipName(p.equip) : ''].join(' '); }
-  function catOf(p) { return String(p.cat || '').trim() || 'Other'; }
-  // Mark's three first, then any category typed in the Sheet, A-Z
+  // A category can have subsections (Mark 12/5): type "Hole formers > Poly hole formers" in the Sheet's Category.
+  // The app shows one "Hole formers" section that opens to "Poly hole formers", "Fiberglass hole formers", ...
+  function catOf(p) {
+    var bits = String(p.cat || '').split('>').map(function (x) { return x.trim(); }).filter(Boolean);
+    return bits.length ? bits.slice(0, 2).join(' > ') : 'Other';
+  }
+  function topCat(p) { return catOf(p).split(' > ')[0]; }
+  function subCat(p) { return catOf(p).split(' > ')[1] || ''; }
+  // Mark's three first, then any category typed in the Sheet, A-Z (top level only)
   function catList(parts) {
     var cats = INV_CATS.slice();
-    parts.forEach(function (p) { if (cats.indexOf(catOf(p)) < 0) cats.push(catOf(p)); });
+    parts.forEach(function (p) { if (cats.indexOf(topCat(p)) < 0) cats.push(topCat(p)); });
     return INV_CATS.concat(cats.slice(INV_CATS.length).sort());
+  }
+  // For the Category pick list: each section, then its subsections right under it
+  function catChoices(parts) {
+    var out = [];
+    catList(parts).forEach(function (c) {
+      var subs = [], bare = INV_CATS.indexOf(c) >= 0;
+      parts.forEach(function (p) {
+        if (topCat(p) !== c) return;
+        if (!subCat(p)) bare = true; else if (subs.indexOf(catOf(p)) < 0) subs.push(catOf(p));
+      });
+      if (bare || !subs.length) out.push(c);
+      out = out.concat(subs.sort());
+    });
+    return out;
   }
   // Red list (badge): low with nothing ordered yet, plus requests nobody has ordered.
   function needsOrder() {
@@ -856,24 +877,42 @@
       h += hits.length ? '<div class="card" style="margin-top:10px">' + hits.slice(0, 80).map(partRow).join('') + '</div>' : '<div class="empty">Nothing found for “' + esc(invSearch) + '”.</div>';
     } else {
       catList(all).forEach(function (c) {
-        var list = all.filter(function (p) { return catOf(p) === c; });
+        var list = all.filter(function (p) { return topCat(p) === c; });
         if (!list.length && INV_CATS.indexOf(c) < 0) return;
-        var open = !!invOpen[c], low = list.filter(isLowP).length;
-        h += '<button class="cat-h' + (open ? ' open' : '') + '" data-act="invCat" data-cat="' + esc(c) + '" aria-expanded="' + open + '"><span class="tri">' + (open ? '▾' : '▸') + '</span>' +
-          '<span class="cat-name">' + esc(c) + '</span><span class="count">' + list.length + '</span>' + (low ? '<span class="pill red">' + low + ' low</span>' : '') + '</button>';
-        if (!open) return;
-        var groups = {};
-        list.forEach(function (p) { var g = p.equip ? equipName(p.equip) : 'General'; (groups[g] = groups[g] || []).push(p); });
-        Object.keys(groups).sort(function (a, b) { return (a === 'General') - (b === 'General') || a.localeCompare(b); }).forEach(function (g) {
-          // counted items first, so the shelf stock is easy to find
-          var ps = groups[g].sort(function (a, b) { return (stockOf(a).on === null) - (stockOf(b).on === null) || byItem(a, b); });
-          h += '<div class="group-h">' + esc(g) + '</div><div class="card">' + ps.map(partRow).join('') + '</div>';
-        });
-        h += '<button class="link" data-act="addPart" data-cat="' + esc(c) + '">+ Add to ' + esc(c) + ' ›</button>';
+        h += invSection(c, c, list, '');
       });
     }
     h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addPart">+ Add a part or supply</button></div>';
     h += '<div class="sub" style="margin-top:10px">The number on the right is how many are on the shelf (– = not counted). Tap a part to count it, set when to reorder, or order it.</div>';
+    return h;
+  }
+
+  // One collapsible section. If its parts have subsections ("Hole formers > Poly hole formers"),
+  // opening it shows a collapsible subsection for each, then any of its parts that have none.
+  function invSection(key, label, list, cls) {
+    var open = !!invOpen[key], low = list.filter(isLowP).length;
+    var h = '<button class="cat-h' + cls + (open ? ' open' : '') + '" data-act="invCat" data-cat="' + esc(key) + '" aria-expanded="' + open + '"><span class="tri">' + (open ? '▾' : '▸') + '</span>' +
+      '<span class="cat-name">' + esc(label) + '</span><span class="count">' + list.length + '</span>' + (low ? '<span class="pill red">' + low + ' low</span>' : '') + '</button>';
+    if (!open) return h;
+    var subs = [];
+    if (!cls) list.forEach(function (p) { var s = subCat(p); if (s && subs.indexOf(s) < 0) subs.push(s); });
+    if (subs.length) {
+      h += '<div class="cat-subs">';
+      subs.sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).forEach(function (s) {
+        h += invSection(key + ' > ' + s, s, list.filter(function (p) { return subCat(p) === s; }), ' cat-sub');
+      });
+      list = list.filter(function (p) { return !subCat(p); });
+      h += '</div>';
+      if (!list.length) return h;
+    }
+    var groups = {};
+    list.forEach(function (p) { var g = p.equip ? equipName(p.equip) : 'General'; (groups[g] = groups[g] || []).push(p); });
+    Object.keys(groups).sort(function (a, b) { return (a === 'General') - (b === 'General') || a.localeCompare(b); }).forEach(function (g) {
+      // counted items first, so the shelf stock is easy to find
+      var ps = groups[g].sort(function (a, b) { return (stockOf(a).on === null) - (stockOf(b).on === null) || byItem(a, b); });
+      h += '<div class="group-h">' + esc(g) + '</div><div class="card">' + ps.map(partRow).join('') + '</div>';
+    });
+    h += '<button class="link" data-act="addPart" data-cat="' + esc(key) + '">+ Add to ' + esc(label) + ' ›</button>';
     return h;
   }
 
@@ -961,7 +1000,7 @@
 
   function formPartEdit(id, equip, cat) {
     var p = id ? partById(id) : { item: '', part: '', cat: cat || 'Spare parts', supplier: '', equip: equip || '', notes: '' };
-    var cats = catList(D.parts || []); if (cats.indexOf(p.cat) < 0) cats.push(p.cat);
+    var cats = catChoices((D.parts || []).filter(function (x) { return x.plants.indexOf(plant) >= 0; })); if (id) p = Object.assign({}, p, { cat: catOf(p) }); if (cats.indexOf(p.cat) < 0) cats.push(p.cat);
     var h = '<h3>' + (id ? 'Edit part' : 'Add a part or supply') + '</h3><div class="sub">' + PLANTS[plant] + '</div>' +
       '<div class="field"><label>What is it?</label><input type="text" name="item" value="' + esc(p.item) + '" placeholder="Example: Hoist pendant, 6-button"></div>' +
       '<div class="field"><label>Part # <span class="hint">(optional)</span></label><input type="text" name="part" value="' + esc(p.part || '') + '"></div>' +

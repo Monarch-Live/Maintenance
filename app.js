@@ -195,7 +195,7 @@
     if (!j) return;
     if (!sheetWrap.hidden) { toast('Finish or cancel the open form first.', true); return; }
     jobs.splice(jobs.indexOf(j), 1); renderJobs();
-    sheet.innerHTML = ''; sheet.appendChild(j.form); sheetWrap.hidden = false;
+    sheet.innerHTML = ''; sheet.appendChild(j.form); sheetWrap.hidden = false; sheet.scrollTop = 0;
     pendingPhotos = j.photos; pendingFile = j.file; renderPrevs();
     var btn = $('#saveBtn', j.form); btn.disabled = false; btn.textContent = j.saveText;
     var er = $('#formErr', j.form); er.hidden = false; er.textContent = j.error + ' Tap ' + j.saveText + ' to try again.';
@@ -1127,7 +1127,7 @@
   }
 
   // ------------------------------------------------------------ forms (bottom sheet)
-  var sheetWrap = $('#sheetWrap'), sheet = $('#sheet');
+  var sheetWrap = $('#sheetWrap'), sheet = $('#sheet'), sheetPanel = $('#sheetPanel');
   var pendingPhotos = [], pendingFile = null;
 
   // opts.wait = stay on the form until it's saved (used where the app then opens what was just added)
@@ -1136,7 +1136,7 @@
     pendingPhotos = []; pendingFile = null;
     sheet.innerHTML = '<form novalidate>' + html + '<div class="err" id="formErr" hidden></div><div class="sheet-actions">' +
       '<button type="button" class="btn btn-plain" data-act="cancel">Cancel</button><button type="submit" class="btn btn-red" id="saveBtn">Save</button></div></form>';
-    sheetWrap.hidden = false;
+    sheetWrap.hidden = false; sheet.scrollTop = 0;
     var form = $('form', sheet);
     var first = form.querySelector('textarea, input[type=text]');
     if (first && window.innerWidth > 700) first.focus();
@@ -1177,7 +1177,55 @@
       });
     };
   }
-  function closeSheet() { sheetWrap.hidden = true; sheet.innerHTML = ''; }
+  function closeSheet() { sheetWrap.hidden = true; sheet.innerHTML = ''; sheetPanel.style.transform = ''; }
+  // Swipe down / X / tap outside: close, but ask first if something was typed and not saved
+  function tryCloseSheet() {
+    var f = $('form', sheet);
+    if (f && f._dirty && !confirm('Close without saving? What you typed will be lost.')) { snapSheetBack(); return; }
+    closeSheet();
+  }
+  function snapSheetBack() {
+    sheetPanel.classList.add('snap'); sheetPanel.style.transform = '';
+    setTimeout(function () { sheetPanel.classList.remove('snap'); }, 250);
+  }
+  sheet.addEventListener('input', function (ev) { markDirty(ev); });
+  sheet.addEventListener('change', function (ev) { markDirty(ev); });
+  function markDirty(ev) {
+    var t = ev.target; if (!t || !t.form || t.id === 'delPickBox') return;
+    if (t.type === 'file' || t.type === 'text' || t.type === 'number' || t.type === 'date' || t.type === 'url' || t.tagName === 'TEXTAREA') t.form._dirty = true;
+  }
+  // Drag: from the handle any time, or from inside the form when it's scrolled to the very top
+  (function () {
+    var y0 = 0, x0 = 0, t0 = 0, dy = 0, mode = '', grab = false;
+    sheetPanel.addEventListener('touchstart', function (ev) {
+      if (ev.touches.length !== 1) { mode = 'no'; return; }
+      var tg = ev.target;
+      grab = !!tg.closest('#sheetGrab') && !tg.closest('.sheet-x');
+      var ta = tg.closest('textarea');
+      mode = grab || (sheet.scrollTop <= 0 && !(ta && ta.scrollTop > 0) && !tg.closest('select')) ? '' : 'no';
+      y0 = ev.touches[0].clientY; x0 = ev.touches[0].clientX; t0 = Date.now(); dy = 0;
+    }, { passive: true });
+    sheetPanel.addEventListener('touchmove', function (ev) {
+      if (mode === 'no') return;
+      var d = ev.touches[0].clientY - y0, dx = ev.touches[0].clientX - x0;
+      if (mode === '') {
+        if (Math.abs(d) < 8 && Math.abs(dx) < 8) return;
+        if (d <= 0 || Math.abs(dx) > Math.abs(d) || (!grab && sheet.scrollTop > 0)) { mode = 'no'; return; }
+        mode = 'drag'; if (document.activeElement && document.activeElement.blur && !grab) document.activeElement.blur();
+      }
+      dy = Math.max(0, d);
+      ev.preventDefault();
+      sheetPanel.style.transform = 'translateY(' + dy + 'px)';
+    }, { passive: false });
+    function end() {
+      if (mode !== 'drag') { mode = ''; return; }
+      mode = '';
+      var fast = dy > 40 && dy / Math.max(1, Date.now() - t0) > 0.6;
+      if (dy > Math.min(140, sheetPanel.offsetHeight * 0.25) || fast) tryCloseSheet(); else snapSheetBack();
+    }
+    sheetPanel.addEventListener('touchend', end);
+    sheetPanel.addEventListener('touchcancel', function () { if (mode === 'drag') snapSheetBack(); mode = ''; });
+  })();
 
   function renderPrevs() {
     var box = $('#photoPrevs'); if (!box) return;
@@ -1585,6 +1633,7 @@
     if (el.tagName === 'A' && a) ev.preventDefault();
     switch (a) {
       case 'cancel': closeSheet(); break;
+      case 'sheetX': tryCloseSheet(); break;
       case 'viewPhoto': openViewer(el.dataset.gallery.split(' '), +el.dataset.i); break;
       case 'vClose': closeViewer(); break;
       case 'vPrev': viewer.i = (viewer.i - 1 + viewer.links.length) % viewer.links.length; showViewerImg(); break;
@@ -1669,7 +1718,7 @@
         break;
     }
   });
-  sheetWrap.addEventListener('click', function (ev) { if (ev.target === sheetWrap) closeSheet(); });
+  sheetWrap.addEventListener('click', function (ev) { if (ev.target === sheetWrap) tryCloseSheet(); });
   view.addEventListener('input', function (ev) {
     if (ev.target.id === 'searchBox') { search = ev.target.value; render(); }
     if (ev.target.id === 'invSearchBox') { invSearch = ev.target.value; render(); }

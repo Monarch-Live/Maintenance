@@ -962,13 +962,32 @@
     var p = partId ? partById(partId) : null;
     openSheet('<h3>' + (p ? 'Request order' : 'Something’s running low') + '</h3><div class="sub">' + (p ? esc(p.item) + ' · ' : '') + PLANTS[plant] +
       '. It goes on Mark’s order list.</div>' +
-      (p ? '' : '<div class="field"><label>What’s running low?</label><input type="text" name="item" placeholder="Example: shop rags, 3/8 drill bits"></div>') +
+      (p ? '' : '<div class="field"><label>What’s running low?</label><input type="text" name="item" id="lowItem" autocomplete="off" placeholder="Example: shop rags, 3/8 drill bits">' +
+        '<div id="lowMatches" class="card pick-list low-matches" hidden></div></div>') +
       '<div class="field"><label>How many? <span class="hint">(optional)</span></label><input type="number" inputmode="numeric" min="0" step="any" name="qty"></div>' +
       '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="notes" placeholder="Example: need it by Friday"></div>', function (v) {
         if (!p && !v.item) throw new Error('Say what’s running low.');
         return api('invRequest', { plant: plant, partId: p ? p.id : '', item: v.item, qty: v.qty, notes: v.notes });
       });
     $('#saveBtn').textContent = 'Add to order list';
+    if (!p) lowMatcher();
+  }
+
+  // Mark 12/5: typing in "Something's running low" shows parts already on the list; tap one to request that part instead.
+  function lowMatcher() {
+    var box = $('#lowItem'), list = $('#lowMatches');
+    if (!box || !list) return;
+    box.addEventListener('input', function () {
+      var words = box.value.toLowerCase().split(/\s+/).filter(function (w) { return w.length > 1; });
+      if (!words.length) { list.hidden = true; list.innerHTML = ''; return; }
+      var hits = partsHere().filter(function (x) { var t = partText(x).toLowerCase(); return words.every(function (w) { return t.indexOf(w) >= 0; }); }).slice(0, 6);
+      list.hidden = !hits.length;
+      list.innerHTML = hits.length ? '<div class="hint" style="padding:8px 12px 2px">On the list already? Tap it:</div>' + hits.map(function (x) {
+        var o = openOrderFor(x);
+        return '<button type="button" class="row" data-act="' + (o ? 'part' : 'invRequest') + '" data-id="' + esc(x.id) + '"><span class="main"><div class="title">' + esc(x.item) + '</div>' +
+          '<div class="meta">' + [x.part ? esc(x.part) : '', o ? (o.status === 'Ordered' ? 'already ordered' : 'already requested') : ''].filter(Boolean).join(' · ') +
+          '</div></span><span class="chev">›</span></button>'; }).join('') : '';
+    });
   }
 
   function formOrdered(partId, orderId) {

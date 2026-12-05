@@ -87,7 +87,8 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 .allgood { background: var(--green-soft); color: var(--green); border-radius: var(--radius); padding: 18px; text-align: center; font-weight: 700; margin-top: 16px; }
 
 /* ---------- search */
-.search { width: 100%; min-height: 48px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 16px; }
+.search { width: 100%; min-height: 48px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid rgba(200, 16, 46, .45); background: #fff; font-size: 16px; }
+.search:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
 .group-h { font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--tan); margin: 20px 4px 8px; }
 
 /* ---------- detail page */
@@ -237,6 +238,7 @@ body.has-jobbar #view { padding-bottom: 60px; }
 .loc-pick .btn.on { background: var(--red); color: #fff; box-shadow: 0 0 0 2px var(--red-dark) inset; }
 .order-box.green { background: var(--green-soft); color: var(--green); }
 .pick-list { max-height: 50vh; overflow-y: auto; }
+.low-matches { margin-top: 8px; max-height: 40vh; }
 body.no-tabs main { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
 body.no-tabs .toast, body.no-tabs .jobbar { bottom: calc(16px + env(safe-area-inset-bottom)); }
 /* Inventory subsections (Category "Hole formers > Poly hole formers") */

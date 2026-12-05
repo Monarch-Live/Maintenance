@@ -106,8 +106,16 @@ h2.red { color: var(--red); } h2.amber { color: var(--amber); }
 
 /* ---------- bottom sheet forms */
 .sheet-wrap { position: fixed; inset: 0; z-index: 30; background: rgba(20,12,8,.45); display: flex; align-items: flex-end; justify-content: center; }
-.sheet { background: #fff; width: 100%; max-width: 620px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0;
-  padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); animation: up .18s ease-out; }
+.sheet-panel { background: #fff; width: 100%; max-width: 620px; max-height: 92vh; display: flex; flex-direction: column;
+  border-radius: 18px 18px 0 0; animation: up .18s ease-out; will-change: transform; }
+.sheet-panel.snap { transition: transform .22s ease-out; }
+.sheet-grab { position: relative; flex: none; height: 30px; display: flex; justify-content: center; align-items: center; touch-action: none; cursor: grab; }
+.grab-bar { width: 42px; height: 5px; border-radius: 3px; background: #CFC7BD; }
+.sheet-x { position: absolute; right: 8px; top: 4px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: #F1ECE6;
+  color: #5b5048; font-size: 24px; line-height: 36px; padding: 0; cursor: pointer; }
+.sheet { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: 4px 16px calc(18px + env(safe-area-inset-bottom)); }
+.sheet h3 { padding-right: 34px; }
 @keyframes up { from { transform: translateY(30px); opacity: .5; } }
 .sheet h3 { margin: 0 0 4px; font-size: 20px; }
 .sheet .sub { margin-bottom: 12px; }

@@ -46,7 +46,10 @@
 </nav>
 
 <div class="sheet-wrap" id="sheetWrap" hidden>
-  <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+  <div class="sheet-panel" id="sheetPanel">
+    <div class="sheet-grab" id="sheetGrab"><span class="grab-bar"></span><button type="button" class="sheet-x" data-act="sheetX" aria-label="Close">&times;</button></div>
+    <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+  </div>
 </div>
 <div class="toast" id="toast" hidden></div>
 

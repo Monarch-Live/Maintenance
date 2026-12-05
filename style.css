@@ -231,3 +231,6 @@ body.has-jobbar #view { padding-bottom: 60px; }
 .pick-list { max-height: 50vh; overflow-y: auto; }
 body.no-tabs main { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
 body.no-tabs .toast, body.no-tabs .jobbar { bottom: calc(16px + env(safe-area-inset-bottom)); }
+/* Inventory subsections (Category "Hole formers > Poly hole formers") */
+.cat-subs { margin-left: 18px; padding-left: 10px; border-left: 3px solid var(--line); }
+.cat-h.cat-sub { padding: 11px 12px; font-size: 0.95em; }

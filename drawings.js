@@ -24,3 +24,14 @@ window.DRAWINGS = {
       ] }
   ]
 };
+
+// Extra Teka manual pages shown as a collapsed "Teka manual" group in the mixer's Documents (title > text after the arrow).
+window.DRAWINGS_FILES = {
+  'NBT-MIXER': [
+    ['Recommended lubricants', 'Recommended-lubricants'], ['Drive shaft operating instructions', 'Drive-shaft'],
+    ['Mixing arm: commissioning info', 'Mixing-arm-commissioning'], ['Water assembly', 'Water-assembly'], ['Discharge gate', 'Discharge-gate'],
+    ['Floor wear liner: drawing', 'Floor-wear-liner-drawing'], ['Floor wear liner: parts list', 'Floor-wear-liner-parts-list'],
+    ['Mixer wiring diagrams', 'Wiring-diagrams'],
+    ['Hydraulic valve block: drawing', 'Hydraulic-valve-block-drawing'], ['Hydraulic valve block: parts list', 'Hydraulic-valve-block-parts-list']
+  ].map(function (r) { return { group: 'Teka manual', title: r[0], href: 'drawings/teka/' + r[1] + '.pdf' }; })
+};

@@ -821,10 +821,12 @@
   // The app shows one "Hole formers" section that opens to "Poly hole formers", "Fiberglass hole formers", ...
   function catOf(p) {
     var bits = String(p.cat || '').split('>').map(function (x) { return x.trim(); }).filter(Boolean);
-    return bits.length ? bits.slice(0, 2).join(' > ') : 'Other';
+    return bits.length ? bits.slice(0, 3).join(' > ') : 'Other';
   }
-  function topCat(p) { return catOf(p).split(' > ')[0]; }
-  function subCat(p) { return catOf(p).split(' > ')[1] || ''; }
+  // Up to three levels (Mark 12/6): "Hole formers > Poly hole formers > 48 in manhole"
+  function catAt(p, n) { return catOf(p).split(' > ')[n] || ''; }
+  function topCat(p) { return catAt(p, 0); }
+  function subCat(p) { return catAt(p, 1); }
   // Mark's three first, then any category typed in the Sheet, A-Z (top level only)
   function catList(parts) {
     var cats = INV_CATS.slice();
@@ -920,19 +922,20 @@
 
   // One collapsible section. If its parts have subsections ("Hole formers > Poly hole formers"),
   // opening it shows a collapsible subsection for each, then any of its parts that have none.
-  function invSection(key, label, list, cls) {
+  function invSection(key, label, list, cls, depth) {
+    depth = depth || 1;
     var open = !!invOpen[key], low = list.filter(isLowP).length;
     var h = '<button class="cat-h' + cls + (open ? ' open' : '') + '" data-act="invCat" data-cat="' + esc(key) + '" aria-expanded="' + open + '"><span class="tri">' + (open ? '▾' : '▸') + '</span>' +
       '<span class="cat-name">' + esc(label) + '</span><span class="count">' + list.length + '</span>' + (low ? '<span class="pill red">' + low + ' low</span>' : '') + '</button>';
     if (!open) return h;
     var subs = [];
-    if (!cls) list.forEach(function (p) { var s = subCat(p); if (s && subs.indexOf(s) < 0) subs.push(s); });
+    if (depth < 3) list.forEach(function (p) { var s = catAt(p, depth); if (s && subs.indexOf(s) < 0) subs.push(s); });
     if (subs.length) {
       h += '<div class="cat-subs">';
       subs.sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).forEach(function (s) {
-        h += invSection(key + ' > ' + s, s, list.filter(function (p) { return subCat(p) === s; }), ' cat-sub');
+        h += invSection(key + ' > ' + s, s, list.filter(function (p) { return catAt(p, depth) === s; }), ' cat-sub', depth + 1);
       });
-      list = list.filter(function (p) { return !subCat(p); });
+      list = list.filter(function (p) { return !catAt(p, depth); });
       h += '</div>';
       if (!list.length) return h;
     }

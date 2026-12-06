@@ -618,6 +618,19 @@
       '<div class="meta">' + esc(r.by || '') + (r.issue ? ' · ' + esc(r.issue) : '') + '</div>' + photoThumb(r.photo) + '</div></div>';
   }
 
+  // Drawings with part numbers (drawings.js). Tap a picture to open it full screen and pinch to zoom.
+  function drawingsSection(id) {
+    var ds = (window.DRAWINGS || {})[id]; if (!ds || !ds.length) return '';
+    var gallery = ds.map(function (d) { return d.img; }).join(' ');
+    return '<h2>Drawings <span class="count">' + ds.length + '</span></h2>' + ds.map(function (d, i) {
+      return '<div class="card draw"><button type="button" class="draw-img" data-act="viewPhoto" data-gallery="' + esc(gallery) + '" data-i="' + i + '" aria-label="Open ' + esc(d.title) + ' full screen">' +
+        '<img src="' + esc(d.img) + '" alt="' + esc(d.title) + '" loading="lazy"><span class="draw-zoom">Tap to zoom</span></button>' +
+        '<div class="draw-body"><div class="title">' + esc(d.title) + '</div><div class="meta">' + esc(d.sub || '') + '</div>' +
+        '<details class="draw-parts"><summary>Part numbers (' + d.parts.length + ')</summary><div class="plist">' +
+        d.parts.map(function (p) { return '<div class="prow"><span class="pn">' + esc(p[0]) + '</span><span class="pd">' + esc(p[1]) + '</span><span class="pc">' + esc(p[2]) + '</span><span class="pq">x' + esc(String(p[3]).replace(/^x/, '')) + '</span></div>'; }).join('') +
+        '</div></details></div></div>';
+    }).join('');
+  }
   function equipPage(id) {
     var e = equipById(id);
     if (!e) { stack.pop(); return tab === 'equipment' ? equipmentPage() : todoPage(); }
@@ -666,6 +679,7 @@
       return '<a class="row" style="text-decoration:none;color:inherit" href="' + esc(d.link) + '" target="_blank" rel="noopener"><span class="main"><div class="title">' +
         esc(d.title) + '</div><div class="meta">Added ' + full(d.added) + ' ' + esc(d.by || '') + '</div></span><span class="chev">↗</span></a>';
     }).join('') + '</div>';
+    h += drawingsSection(id);
     var hist = D.history.filter(function (r) { return r.equip === id; }).slice().reverse();
     h += '<h2>History <span class="count">' + hist.length + '</span></h2>';
     h += hist.length ? '<div class="card timeline">' + hist.slice(0, 100).map(function (r) { return histRow(r, false); }).join('') + '</div>' : '<div class="sub">Nothing logged yet.</div>';
@@ -1620,7 +1634,7 @@
 
   // ------------------------------------------------------------ photo viewer (full screen, pinch to zoom)
   var viewer = null;
-  function bigUrl(link) { return thumbUrl(link).replace('sz=w800', 'sz=w2400'); }
+  function bigUrl(link) { return /^drawings\//.test(link) ? link : thumbUrl(link).replace('sz=w800', 'sz=w2400'); }
   function openViewer(links, i) {
     viewer = { links: links, i: i, s: 1, x: 0, y: 0 };
     var el = document.createElement('div');

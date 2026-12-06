@@ -618,6 +618,27 @@
       '<div class="meta">' + esc(r.by || '') + (r.issue ? ' · ' + esc(r.issue) : '') + '</div>' + photoThumb(r.photo) + '</div></div>';
   }
 
+  // Documents on a machine page. A title like "ACT (Wiggert) > Electrical diagram" goes in a collapsible group named before the ">".
+  // Files listed in drawings.js (files: [{title, href}]) are shown the same way.
+  function docRow(d) {
+    return '<a class="row" style="text-decoration:none;color:inherit" href="' + esc(d.link) + '" target="_blank" rel="noopener"><span class="main"><div class="title">' +
+      esc(d.title) + '</div>' + (d.added ? '<div class="meta">Added ' + full(d.added) + ' ' + esc(d.by || '') + '</div>' : '') + '</span><span class="chev">↗</span></a>';
+  }
+  function docsSection(id) {
+    var docs = D.docs.filter(function (d) { return d.equip === id; }).map(function (d) {
+      var m = String(d.title || '').split(/\s*>\s*/); return { group: m.length > 1 ? m[0] : '', title: m.length > 1 ? m.slice(1).join(' > ') : d.title, link: d.link, added: d.added, by: d.by };
+    });
+    ((window.DRAWINGS_FILES || {})[id] || []).forEach(function (f) { docs.push({ group: f.group || '', title: f.title, link: f.href }); });
+    if (!docs.length) return '';
+    var plain = docs.filter(function (d) { return !d.group; }), groups = {}, order = [];
+    docs.forEach(function (d) { if (d.group) { if (!groups[d.group]) { groups[d.group] = []; order.push(d.group); } groups[d.group].push(d); } });
+    var h = '<h2>Documents</h2>';
+    if (plain.length) h += '<div class="card">' + plain.map(docRow).join('') + '</div>';
+    order.forEach(function (g) {
+      h += '<details class="doc-group"><summary>' + esc(g) + ' <span class="count">' + groups[g].length + '</span></summary><div class="card">' + groups[g].map(docRow).join('') + '</div></details>';
+    });
+    return h;
+  }
   // Drawings with part numbers (drawings.js). Tap a picture to open it full screen and pinch to zoom.
   function drawingsSection(id) {
     var ds = (window.DRAWINGS || {})[id]; if (!ds || !ds.length) return '';
@@ -674,11 +695,7 @@
       h += sp.length ? '<div class="card">' + sp.map(partRow).join('') + '</div>' : '<div class="sub">None listed yet.</div>';
       h += '<button class="link" data-act="addPart" data-equip="' + esc(id) + '">+ Add a spare part for this machine ›</button>';
     }
-    var docs = D.docs.filter(function (d) { return d.equip === id; });
-    if (docs.length) h += '<h2>Documents</h2><div class="card">' + docs.map(function (d) {
-      return '<a class="row" style="text-decoration:none;color:inherit" href="' + esc(d.link) + '" target="_blank" rel="noopener"><span class="main"><div class="title">' +
-        esc(d.title) + '</div><div class="meta">Added ' + full(d.added) + ' ' + esc(d.by || '') + '</div></span><span class="chev">↗</span></a>';
-    }).join('') + '</div>';
+    h += docsSection(id);
     h += drawingsSection(id);
     var hist = D.history.filter(function (r) { return r.equip === id; }).slice().reverse();
     h += '<h2>History <span class="count">' + hist.length + '</span></h2>';

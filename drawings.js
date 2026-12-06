@@ -18,7 +18,7 @@ window.DRAWINGS = {
     { title: 'Paddles, scrapers and wear guards', sub: 'Teka drawing 30146E. Find the paddle on the picture, then the number in the list.', img: 'drawings/teka-paddles-scrapers.png',
       parts: [
         ['1', 'Outer scraper paddle', '0600806', '1'], ['2', 'Inner scraper paddle', '0615664', '1'], ['3', 'Mixing paddle (inside)', '0600708', '1'],
-        ['4', 'Mixing paddle (outside)', '0620369', '1'], ['5 to 9', 'Mixing paddle', '0600708', '1 each'], ['10', 'Wear guard (for mixing arm)', '0621378', '7'],
+        ['4', 'Mixing paddle (outside). We buy a slightly different one: carbide, 0620351', '0620369', '1'], ['5 to 9', 'Mixing paddle', '0600708', '1 each'], ['10', 'Wear guard (for mixing arm)', '0621378', '7'],
         ['11', 'Fasteners for mixing paddle', 'Teka list 22.78-01961', '7'], ['12', 'Fasteners for outer scraper', 'Teka list 22.78-03139', '1'],
         ['13', 'Fasteners for inner scraper', 'Teka list 22.78-00369', '1']
       ] }

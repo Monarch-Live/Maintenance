@@ -259,3 +259,7 @@ body.no-tabs .toast, body.no-tabs .jobbar { bottom: calc(16px + env(safe-area-in
 .prow .pn { font-weight: 700; color: var(--red); }
 .prow .pc { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .prow .pq { color: var(--muted, #6b6062); text-align: right; white-space: nowrap; }
+
+.doc-group { margin-top: 10px; }
+.doc-group summary { cursor: pointer; font-weight: 650; padding: 10px 2px; }
+.doc-group[open] summary { color: var(--red); }

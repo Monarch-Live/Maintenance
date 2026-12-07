@@ -742,11 +742,14 @@
     if (document.getElementById('splash')) { setTimeout(maybeAskPhone, 300); return; } // after the loading screen
     if (phoneAsked || QRMODE || !D || !D.user.askPhone || D.user.contractor || !sheetWrap.hidden) return;
     phoneAsked = true;
+    // Consent wording is what Twilio toll-free verification reviews (12/7): keep it in step with sms-terms.html and sms-opt-in.html.
     openSheet('<h3>Your cell phone number</h3>' +
-      '<div class="sub" style="margin-bottom:10px">Monarch Maintenance sends occasional text reminders about maintenance tasks and problems at your plant.</div>' +
+      '<div class="sub" style="margin-bottom:10px">Monarch Live can text you about your work: deliveries that arrived and where they were put, problems reported, and maintenance that is due. Texts are optional.</div>' +
       '<div class="field"><label>Cell number</label><input type="tel" name="phone" inputmode="tel" autocomplete="tel" placeholder="717-555-1234"></div>' +
-      '<label class="consent"><input type="checkbox" id="consentBox"> <span>I agree to get maintenance reminder texts from Monarch Concrete Products at this number. ' +
-      'How often varies. Message and data rates may apply. Reply STOP to stop or HELP for help.</span></label>',
+      '<label class="consent"><input type="checkbox" id="consentBox"> <span>I agree to receive work text messages from Monarch Products (Monarch Live) at this number: ' +
+      'delivery arrivals, problem reports and maintenance reminders. Message frequency varies. Message and data rates may apply. ' +
+      'Reply HELP for help or STOP to opt out at any time. Consent is not a condition of employment.</span></label>' +
+      '<div class="consent-links"><a href="sms-terms.html" target="_blank" rel="noopener">SMS terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a></div>',
       function (v) {
         if (!v.phone) throw new Error('Type your cell number.');
         if (!$('#consentBox').checked) throw new Error('Check the box to agree to texts.');

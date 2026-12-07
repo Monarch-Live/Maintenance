@@ -35,3 +35,25 @@ window.DRAWINGS_FILES = {
     ['Hydraulic valve block: drawing', 'Hydraulic-valve-block-drawing'], ['Hydraulic valve block: parts list', 'Hydraulic-valve-block-parts-list']
   ].map(function (r) { return { group: 'Teka manual', title: r[0], href: 'drawings/teka/' + r[1] + '.pdf' }; })
 };
+
+// Paddle changes (Mark 12/7): the spots on a machine whose changes are logged one by one, so the app can show how long
+// each position really lasts. Numbers match the paddles drawing (Teka 30146E). count = how many of that part are on the
+// mixer; those are logged as "how many" (wear guards) instead of one position at a time.
+window.WEAR = {
+  'NBT-MIXER': {
+    hoursPerWeek: 28, // about 5 h a day Monday to Friday + 3 h Saturday
+    img: 'drawings/teka-paddles-scrapers.png',
+    spots: [
+      { pos: '1', name: 'Outer scraper', part: '0600806' },
+      { pos: '2', name: 'Inner scraper', part: '0615664' },
+      { pos: '3', name: 'Paddle (inside)', part: '0600708' },
+      { pos: '4', name: 'Carbide paddle (outside)', part: '0620351' },
+      { pos: '5', name: 'Paddle', part: '0600708' },
+      { pos: '6', name: 'Paddle', part: '0600708' },
+      { pos: '7', name: 'Paddle', part: '0600708' },
+      { pos: '8', name: 'Paddle', part: '0600708' },
+      { pos: '9', name: 'Paddle', part: '0600708' },
+      { pos: '10', name: 'Arm wear guards', part: '0621378', count: 7 }
+    ]
+  }
+};

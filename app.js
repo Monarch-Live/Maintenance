@@ -652,6 +652,84 @@
         '</div></details></div></div>';
     }).join('');
   }
+  // ---- Paddle changes (Mark 12/7): every swap is logged per position, so we can see how long each one really lasts.
+  function wearCfg(id) { return D.wearLog && (window.WEAR || {})[id] || null; }
+  function wearAge(d) { return d < 14 ? d + (d === 1 ? ' day' : ' days') : d < 91 ? Math.round(d / 7) + ' wks' : Math.round(d / 30.4) + ' mo'; }
+  function wearHours(d, cfg) { return Math.round(d / 7 * (cfg.hoursPerWeek || 0) / 10) * 10; }
+  function wearStats(id) {
+    var cfg = wearCfg(id), rows = (D.wear || []).filter(function (r) { return r.equip === id; });
+    var yearAgo = addDaysYmd(D.today, -365), pooled = [];
+    var spots = cfg.spots.map(function (sp) {
+      var mine = rows.filter(function (r) { return String(r.pos) === sp.pos; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      var gaps = [];
+      for (var i = 1; i < mine.length; i++) { var g = days(mine[i - 1].date, mine[i].date); if (g > 0) gaps.push(g); }
+      if (!sp.count) pooled = pooled.concat(gaps);
+      var n12 = mine.filter(function (r) { return r.date >= yearAgo; }).reduce(function (a, r) { return a + (Number(r.qty) || 1); }, 0);
+      var last = mine.length ? mine[mine.length - 1] : null;
+      return { sp: sp, n: mine.length, last: last, age: last ? days(last.date, D.today) : null, n12: n12,
+               avg: gaps.length ? Math.round(gaps.reduce(function (a, b) { return a + b; }, 0) / gaps.length) : null };
+    });
+    var avg = pooled.length ? Math.round(pooled.reduce(function (a, b) { return a + b; }, 0) / pooled.length) : null;
+    return { cfg: cfg, rows: rows, spots: spots, avg: avg, gaps: pooled.length };
+  }
+  function addDaysYmd(s, n) { var d = new Date(utc(s) + n * 864e5); return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2); }
+  function wearSection(id) {
+    var cfg = wearCfg(id); if (!cfg) return '';
+    var st = wearStats(id), h = '<h2>Paddle changes</h2>';
+    var single = st.spots.filter(function (x) { return !x.sp.count; }), counted = st.spots.filter(function (x) { return x.sp.count; });
+    var n12 = single.reduce(function (a, x) { return a + x.n12; }, 0), first = st.rows.reduce(function (a, r) { return !a || r.date < a ? r.date : a; }, '');
+    var sum;
+    if (!st.rows.length) sum = 'Nothing logged yet. Tap <b>Log paddle change</b> every time one is swapped, even just one. Once a spot has been changed twice, the app shows how long it lasts.';
+    else {
+      sum = '<b>' + n12 + '</b> paddle' + (n12 === 1 ? '' : 's') + ' and scrapers changed in the last 12 months' +
+        counted.map(function (x) { return x.n12 ? ', plus ' + x.n12 + ' ' + esc(x.sp.name.toLowerCase()) : ''; }).join('') + '.';
+      sum += st.avg !== null ? ' On average one lasts <b>' + wearAge(st.avg) + '</b>' + (cfg.hoursPerWeek ? ' (about ' + wearHours(st.avg, cfg) + ' mixer hours)' : '') + '.'
+        : ' How long they last shows once a spot has been changed twice.';
+      if (first > addDaysYmd(D.today, -365)) sum += ' <span class="sub">Logging since ' + full(first) + '.</span>';
+    }
+    h += '<div class="card"><div class="row"><div class="main"><div class="meta" style="color:var(--ink)">' + sum + '</div></div></div>' +
+      st.spots.map(function (x) {
+        var sp = x.sp, warn = !sp.count && x.avg !== null && x.age !== null && x.age >= x.avg;
+        var meta = !x.last ? 'Not logged yet' : sp.count ? 'Last ' + full(x.last.date) + ' · ' + x.n12 + ' in the last 12 months'
+          : 'Changed ' + full(x.last.date) + ' (' + (x.age === 0 ? 'today' : wearAge(x.age) + ' ago') + ')';
+        var right = sp.count ? '<span class="pill">' + sp.count + ' on mixer</span>' : x.avg !== null ? '<span class="pill' + (warn ? ' amber' : '') + '">lasts ~' + wearAge(x.avg) + '</span>'
+          : x.n ? '<span class="pill">' + x.n + 'x</span>' : '';
+        return '<div class="row' + (warn ? ' soon' : '') + '"><div class="wpos">' + esc(sp.pos) + '</div><div class="main"><div class="title">' + esc(sp.name) +
+          '</div><div class="meta">' + meta + (warn ? ' · <span class="when soon">older than average</span>' : '') + '</div></div>' + right + '</div>';
+      }).join('') + '</div>';
+    h += '<button class="btn btn-red btn-block" style="margin-top:10px" data-act="logWear" data-equip="' + esc(id) + '">+ Log paddle change</button>';
+    return h;
+  }
+  function formWear(id) {
+    var cfg = wearCfg(id), e = equipById(id); if (!cfg || !e) return;
+    var single = cfg.spots.filter(function (sp) { return !sp.count; }), counted = cfg.spots.filter(function (sp) { return sp.count; });
+    openSheet('<h3>Log paddle change</h3><div class="sub">' + esc(label(e)) + ' · ' + PLANTS[e.plant] + '</div>' +
+      (cfg.img ? '<button type="button" class="wear-img" data-act="viewPhoto" data-gallery="' + esc(cfg.img) + '" data-i="0"><img src="' + esc(cfg.img) +
+        '" alt="Paddle positions"><span class="draw-zoom">Tap to zoom: numbers are the positions</span></button>' : '') +
+      '<div class="field"><label>Which ones were changed? <button type="button" class="link" style="padding:0 4px" data-act="wearAll">All</button></label><div class="wear-pick">' +
+      single.map(function (sp) {
+        return '<label class="wchip"><input type="checkbox" data-pos="' + esc(sp.pos) + '"><b>' + esc(sp.pos) + '</b><span>' + esc(sp.name) + '</span></label>';
+      }).join('') + '</div></div>' +
+      counted.map(function (sp, i) {
+        return '<div class="field"><label>' + esc(sp.name) + ' (#' + esc(sp.pos) + '): how many? <span class="hint">(' + sp.count + ' on the mixer)</span></label>' +
+          '<input type="number" inputmode="numeric" min="0" max="' + sp.count + '" name="wc' + i + '" value="0"></div>';
+      }).join('') +
+      '<div class="field"><label>When</label><input type="date" name="date" value="' + D.today + '" max="' + D.today + '"></div>' +
+      '<label class="consent"><input type="checkbox" id="wearSpares" checked> <span>Took them from our spare parts (subtract from the count)</span></label>' +
+      '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="note" placeholder="Example: worn down to the bolts"></div>',
+      function (v) {
+        var items = Array.prototype.map.call(sheet.querySelectorAll('.wear-pick input:checked'), function (b) {
+          var sp = single.find(function (x) { return x.pos === b.dataset.pos; }); return { pos: sp.pos, part: sp.name, partNo: sp.part, qty: 1 };
+        });
+        counted.forEach(function (sp, i) {
+          var n = Math.round(Number(v['wc' + i]) || 0);
+          if (n < 0 || n > sp.count) throw new Error(sp.name + ': ' + sp.count + ' at most.');
+          if (n) items.push({ pos: sp.pos, part: sp.name, partNo: sp.part, qty: n });
+        });
+        if (!items.length) throw new Error('Tap which ones were changed.');
+        return api('logWear', { equip: id, date: v.date, note: v.note, fromSpares: $('#wearSpares').checked, items: items });
+      });
+  }
   function equipPage(id) {
     var e = equipById(id);
     if (!e) { stack.pop(); return tab === 'equipment' ? equipmentPage() : todoPage(); }
@@ -689,6 +767,7 @@
     var ts = D.tasks.filter(function (t) { return t.equip === id; }).sort(function (a, b) { return taskState(a).n - taskState(b).n; });
     h += '<h2>Recurring tasks <span class="count">' + ts.length + '</span></h2>';
     h += ts.length ? '<div class="card">' + ts.map(function (t) { return taskRow(t, false); }).join('') + '</div>' : '<div class="sub">None yet.</div>';
+    h += wearSection(id);
     if (D.parts && !fm) {
       var sp = partsHere().filter(function (p) { return p.equip === id; }).sort(byItem);
       h += '<h2>Spare parts <span class="count">' + sp.length + '</span></h2>';
@@ -1760,6 +1839,10 @@
       case 'service': formService(eq); break;
       case 'labels': location.href = 'labels.html?plant=' + plant; break;
       case 'addDoc': formDoc(eq); break;
+      case 'logWear': formWear(eq); break;
+      case 'wearAll':
+        var wb = sheet.querySelectorAll('.wear-pick input'), allOn = Array.prototype.every.call(wb, function (b) { return b.checked; });
+        Array.prototype.forEach.call(wb, function (b) { b.checked = !allOn; }); break;
       case 'move': formMove(eq); break;
       case 'editEquip': formEquip(eq); break;
       case 'addEquip': formEquip(null); break;

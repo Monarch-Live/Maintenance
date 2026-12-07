@@ -263,3 +263,15 @@ body.no-tabs .toast, body.no-tabs .jobbar { bottom: calc(16px + env(safe-area-in
 .doc-group { margin-top: 10px; }
 .doc-group summary { cursor: pointer; font-weight: 650; padding: 10px 2px; }
 .doc-group[open] summary { color: var(--red); }
+
+/* Paddle changes (Mark 12/7) */
+.wpos { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--red-soft); color: var(--red); font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.pill.amber { background: var(--amber-soft); color: var(--amber); }
+.wear-img { position: relative; display: block; width: 100%; margin: 10px 0 4px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
+.wear-img img { display: block; width: 100%; max-height: 220px; object-fit: contain; }
+.wear-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.field .wchip, .wchip { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border: 2px solid var(--line); border-radius: 10px; background: #fff; text-align: center; font-size: 12px; color: var(--muted); line-height: 1.2; }
+.wchip b { font-size: 22px; color: var(--ink); }
+.wchip input { position: absolute; opacity: 0; pointer-events: none; }
+.wchip:has(input:checked) { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+.wchip:has(input:checked) b { color: var(--red); }

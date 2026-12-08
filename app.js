@@ -648,7 +648,7 @@
         '<img src="' + esc(d.img) + '" alt="' + esc(d.title) + '" loading="lazy"><span class="draw-zoom">Tap to zoom</span></button>' +
         '<div class="draw-body"><div class="title">' + esc(d.title) + '</div><div class="meta">' + esc(d.sub || '') + '</div>' +
         '<details class="draw-parts"><summary>Part numbers (' + d.parts.length + ')</summary><div class="plist">' +
-        d.parts.map(function (p) { return '<div class="prow"><span class="pn">' + esc(p[0]) + '</span><span class="pd">' + esc(p[1]) + '</span><span class="pc">' + esc(p[2]) + '</span><span class="pq">x' + esc(String(p[3]).replace(/^x/, '')) + '</span></div>'; }).join('') +
+        d.parts.map(function (p) { return '<div class="prow"><span class="pn">' + esc(p[0]) + '</span><span class="pd">' + esc(p[1]) + '</span><span class="pc">' + esc(p[2]) + '</span><span class="pq">' + (String(p[3]) ? 'x' + esc(String(p[3]).replace(/^x/, '')) : '') + '</span></div>'; }).join('') +
         '</div></details></div></div>';
     }).join('');
   }

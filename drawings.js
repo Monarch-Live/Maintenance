@@ -1,5 +1,5 @@
 // Drawings shown on a machine's page (picture + part numbers). Keyed by Equipment ID.
-// Source: Teka THZ 2250 manual, drawings 6.01.78-30145E and 30146E with their parts lists.
+// Source: Teka THZ 2250 manual, drawings 6.01.78-30145E and 30146E with their parts lists; Rapid R1500 manual 5.1/5.3/5.4 (ST).
 window.DRAWINGS = {
   'NBT-MIXER': [
     { title: 'Mixing arms', sub: 'Teka drawing 30145E. Find the arm on the picture, then the number in the list.', img: 'drawings/teka-arm-assembly.png',
@@ -22,6 +22,38 @@ window.DRAWINGS = {
         ['11', 'Fasteners for mixing paddle', 'Teka list 22.78-01961', '7'], ['12', 'Fasteners for outer scraper', 'Teka list 22.78-03139', '1'],
         ['13', 'Fasteners for inner scraper', 'Teka list 22.78-00369', '1']
       ] }
+  ],
+  // Strinestown Rapid R1500 (manual 5.1, 5.3, 5.4; Mark 12/8). T.O. = turned out, T.I. = turned in.
+  'ST-MIXER': [
+    { title: 'Mixing arms, paddles and scrapers', sub: 'Rapid R1500 manual 5.4. Find the arm on the picture, then the number in the list. Paddles sit 1/8" off the floor.', img: 'drawings/rapid-arms-paddles.png',
+      parts: [
+        ['1', 'Paddle arm, 800 long, std leg T.O.', 'c-mixarm-12 / leg c-mixleg-08', '1'], ['2', 'Paddle arm, 625 long, SHORT leg T.O. (paddle sits centered)', 'c-mixarm-11 / leg c-mixleg-06', '1'],
+        ['3', 'Paddle arm, 452 long, std leg T.O.', 'c-mixarm-10 / leg c-mixleg-08', '1'], ['4', 'Outer scraper arm, 1052 taper, LONG scraper bracket', 'c-mixarm-15 / c-mixscr-06', '1'],
+        ['5', 'Inner scraper, bolt-on bracket', 'c-mixscr-07', '1'], ['6', 'Paddle arm, 452 long, std leg T.O.', 'c-mixarm-10 / leg c-mixleg-08', '1'],
+        ['7', 'Paddle arm, 625 long, std leg T.I.', 'c-mixarm-11 / leg c-mixleg-07', '1'], ['8', 'Paddle arm, 1006 long, std leg T.I.', 'c-mixarm-13 / leg c-mixleg-07', '1'],
+        ['9', 'Paddle arm, 625 long, std leg T.O.', 'c-mixarm-11 / leg c-mixleg-08', '1'], ['10', 'Outer scraper arm, 1052 taper, std scraper bracket', 'c-mixarm-15 / c-mixscr-05', '1'],
+        ['', 'Paddle, steel', 'c-mixpad-01', '7'], ['', 'Paddle, polyurethane (Standley: use over the moisture probes)', 'c-mixpad-03', ''],
+        ['', 'Scraper, steel', 'c-mixscr-01', '3'], ['', 'Scraper, polyurethane', 'c-polscr-01', ''],
+        ['', 'Leg wear sleeve, polyurethane, short', 'c-weasle-02', ''], ['', 'Leg wear sleeve, polyurethane, long', 'c-weasle-03', '']
+      ] },
+    { title: 'Arm springs and adjusting screws', sub: 'Rapid R1500 manual 5.3. Under the fiberglass rotor lid, one set per arm. Screw 4 sets the paddle height; springs get replaced yearly.', img: 'drawings/rapid-rotor-springs.png',
+      parts: [
+        ['1', 'Locating block', 'c-locblo-01', '9'], ['2', 'Grease nipple 1/8" BSP', 'c-grenip-01', '18'], ['3', 'Mixer spider shaft stop bracket', 'c-mixbra-06', '9'],
+        ['4', 'Adjusting screw with 3/4" UNF locknut (paddle height)', 'c-adjscr-01 / f-nutunf-05', '9'], ['5', 'Mixer spider spring bracket', 'c-mixbra-02', '9'],
+        ['6', 'Adjusting screw with 3/4" UNF locknut (spring)', 'c-adjscr-02 / f-nutunf-05', '9'], ['7', 'Top hat', 'c-tophat-02', '9'], ['8', 'Spring', 'c-spring-03', '9'],
+        ['9', 'Spring seating', 'c-sprsea-02', '9'], ['10', 'Securing bolts 1/2" UNF x 4" + nuts', 'f-soch04-01 / f-nutUNF-02', '18'],
+        ['11', 'Set screw 2" x 3/4" UNF', 'f-setUNF-09', '36'], ['12', 'Mixer spider shaft bracket', 'c-mixbra-05', '18']
+      ] },
+    { title: 'Discharge door', sub: 'Rapid R1500 manual 5.1. Keep a spare cylinder seal kit c-seakit-19 close by.', img: 'drawings/rapid-discharge-door.png',
+      parts: [
+        ['1', 'Female clevis with pin', 'c-pnecyl-50', '1'], ['2', 'Upper mounting bush with bracket', 'c-bustop-01 / c-bramou-01', '1'], ['3', 'Pneumatic cylinder', 'c-pnecyl-17', '1'],
+        ['', 'Cylinder seal kit', 'c-seakit-19', '1'], ['4', 'Lower mounting bush', 'c-busbot-01', '1'], ['5', 'Door plate', 'c-doopla-03', '1'], ['6', 'Grub screws', 'f-scrm12-07', '2'],
+        ['7', 'Two-piece bearing cover', 'c-beacov-01', '1'], ['8', 'Door scraper rubber', 'c-doorub-04', '1'],
+        ['9', 'M16 x 60 bolts for flanged bearing, with nuts and washers', 'f-bolm16-06', '4'],
+        ['10', 'Upper flanged bearing: housing, adapter sleeve, locating ring, spherical roller bearing', 'c-bea065-06, c-beasle-02, c-bearin-02, c-bea065-08', '1'],
+        ['11', 'Door arm', 'c-mixarm-31', '1'], ['12', 'Curved sealing rubber', 'c-doorub-02', '1'], ['13', 'Door shaft', 'c-doosha-03', '1'],
+        ['14', 'Door shaft spacer', 'c-spacer-04', '1'], ['15', 'Bolts for cover', 'f-setm08-01', '4'], ['16', 'Tapered bearing (bottom)', 'c-bea050-08', '1'], ['17', 'Bearing housing', 'c-beahou-01', '1']
+      ] }
   ]
 };
 
@@ -33,7 +65,12 @@ window.DRAWINGS_FILES = {
     ['Floor wear liner: drawing', 'Floor-wear-liner-drawing'], ['Floor wear liner: parts list', 'Floor-wear-liner-parts-list'],
     ['Mixer wiring diagrams', 'Wiring-diagrams'],
     ['Hydraulic valve block: drawing', 'Hydraulic-valve-block-drawing'], ['Hydraulic valve block: parts list', 'Hydraulic-valve-block-parts-list']
-  ].map(function (r) { return { group: 'Teka manual', title: r[0], href: 'drawings/teka/' + r[1] + '.pdf' }; })
+  ].map(function (r) { return { group: 'Teka manual', title: r[0], href: 'drawings/teka/' + r[1] + '.pdf' }; }),
+  // Rapid R1500 manual (Strinestown), Mark 12/8
+  'ST-MIXER': [
+    ['Lubrication schedule and gearbox oil (4.7, 4.8)', 'Lubrication-and-oil'], ['Maintenance: paddles, wear plates, motor, cylinder (4.1 to 4.6)', 'Maintenance'],
+    ['Parts lists with drawings (5.1 to 5.6)', 'Parts-lists'], ['Full manual (44 pages)', 'Full-manual']
+  ].map(function (r) { return { group: 'Rapid manual', title: r[0], href: 'drawings/rapid/' + r[1] + '.pdf' }; })
 };
 
 // Paddle changes (Mark 12/7): the spots on a machine whose changes are logged one by one, so the app can show how long
@@ -54,6 +91,23 @@ window.WEAR = {
       { pos: '8', name: 'Paddle', part: '0600708' },
       { pos: '9', name: 'Paddle', part: '0600708' },
       { pos: '10', name: 'Arm wear guards', part: '0621378', count: 7 }
+    ]
+  },
+  // Strinestown Rapid R1500: numbers match the arms drawing (manual 5.4). Steel paddles/scrapers assumed (poly ones: c-mixpad-03 / c-polscr-01).
+  'ST-MIXER': {
+    hoursPerWeek: 17.5, // about 3.5 h a day Monday to Friday
+    img: 'drawings/rapid-arms-paddles.png',
+    spots: [
+      { pos: '1', name: 'Paddle (800 arm)', part: 'c-mixpad-01' },
+      { pos: '2', name: 'Paddle (625 arm, short leg)', part: 'c-mixpad-01' },
+      { pos: '3', name: 'Paddle (452 arm)', part: 'c-mixpad-01' },
+      { pos: '4', name: 'Outer scraper (long bracket)', part: 'c-mixscr-01' },
+      { pos: '5', name: 'Inner scraper', part: 'c-mixscr-01' },
+      { pos: '6', name: 'Paddle (452 arm)', part: 'c-mixpad-01' },
+      { pos: '7', name: 'Paddle (625 arm)', part: 'c-mixpad-01' },
+      { pos: '8', name: 'Paddle (1006 arm)', part: 'c-mixpad-01' },
+      { pos: '9', name: 'Paddle (625 arm)', part: 'c-mixpad-01' },
+      { pos: '10', name: 'Outer scraper (std bracket)', part: 'c-mixscr-01' }
     ]
   }
 };

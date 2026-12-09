@@ -10,6 +10,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Monarch Live">
 <link rel="manifest" href="manifest.webmanifest">
+<script>/* opened from the "Monarch Inventory" icon (?app=inventory): name the page that, for Add to Home Screen */
+if (/[?&]app=inventory/.test(location.search)) { document.title = 'Monarch Inventory'; document.querySelector('link[rel=manifest]').href = 'inventory.webmanifest';
+  document.querySelector('meta[name=apple-mobile-web-app-title]').content = 'Monarch Inventory'; }</script>
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
@@ -44,6 +47,8 @@
   <button data-tab="problems"><span class="ti">!</span>Problems<b class="badge" id="badgeProblems"></b></button>
   <button data-tab="inventory"><span class="ti">&#x25A4;</span>Parts<b class="badge" id="badgeInv"></b></button>
   <button data-tab="deliveries" hidden><span class="ti">&#x1F4E6;&#xFE0E;</span>Deliveries<b class="badge" id="badgeDel"></b></button>
+  <button data-tab="stock" hidden><span class="ti">&#x25A6;</span>Inventory<b class="badge" id="badgeStock"></b></button>
+  <button data-act="more" id="moreBtn" hidden><span class="ti">&#x22EF;</span>More<b class="badge" id="badgeMore"></b></button>
 </nav>
 
 <div class="sheet-wrap" id="sheetWrap" hidden>

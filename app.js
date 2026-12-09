@@ -394,9 +394,11 @@
     h += '<button class="btn btn-outline big-report" data-act="report" style="margin-top:12px">⚠ Report a problem</button>';
     if (mineCount) h += '<div class="chips mine-chips"><button class="chip' + (useMine ? '' : ' on') + '" data-act="mine" data-id="0">Everything</button>' +
       '<button class="chip' + (useMine ? ' on' : '') + '" data-act="mine" data-id="1">Mine <span>' + mineCount + '</span></button></div>';
+    h += '<div class="todo-cols"><div class="todo-col">'; // two columns side by side on a PC, one after the other on a phone
     if (over.length) h += '<h2 class="red">Overdue <span class="count">' + over.length + '</span></h2>' + taskCard(over);
     if (soon.length) h += '<h2 class="amber">Due soon <span class="count">' + soon.length + '</span></h2>' + taskCard(soon);
     if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing ' + (useMine ? 'of yours due ' + untilText(later) : 'due soon') + '</div>';
+    h += '</div><div class="todo-col">';
     var open = openIssuesHere();
     if (open.length) {
       h += '<h2>Open problems <span class="count">' + open.length + '</span></h2><div class="card">' + open.slice(0, 3).map(issueRow).join('') + '</div>';
@@ -407,6 +409,7 @@
       '<button class="link" data-act="toggleLater">Hide</button>';
     else h += '<button class="link" data-act="toggleLater">Show everything coming up ›</button>';
     h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addTask">+ Add a recurring task</button></div>';
+    h += '</div></div>';
     return h;
   }
 
@@ -2218,9 +2221,13 @@
     return TAB_ORDER.filter(function (t) { return t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : s.maint !== false; });
   }
   function barPick() { var p = null; try { p = JSON.parse(store('monarch_bar') || 'null'); } catch (e) { p = null; } return Array.isArray(p) ? p : ['todo', 'inventory', 'deliveries', 'stock']; }
+  // PC screens (Mark 12/9): a side menu down the left instead of the bottom bar, with room for every tab, so no "More".
+  var WIDE = window.matchMedia ? window.matchMedia('(min-width: 1000px)') : { matches: false };
+  if (WIDE.addEventListener) WIDE.addEventListener('change', function () { render(); });
+  else if (WIDE.addListener) WIDE.addListener(function () { render(); });
   function barTabs() {
     var all = tabsAllowed();
-    if (all.length <= BAR_MAX) return all;
+    if (all.length <= BAR_MAX || (WIDE && WIDE.matches)) return all;
     var pick = barPick().filter(function (t) { return all.indexOf(t) >= 0; });
     all.forEach(function (t) { if (pick.length < BAR_MAX - 1 && pick.indexOf(t) < 0) pick.push(t); });
     pick = pick.slice(0, BAR_MAX - 1);

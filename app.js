@@ -21,6 +21,7 @@
   var stack = [];               // detail pages: {kind:'equip'|'issue', id}
   var search = '';
   var invSearch = '';
+  var invPick = ''; // PC: the category shown beside the category list
   var invOpen = {}; // category sections the person has opened (Mark 11/29: collapsible)
   try { invOpen = JSON.parse(store('monarch_invopen') || '{}') || {}; } catch (e) { invOpen = {}; }
   var formSearch = '';
@@ -1009,6 +1010,17 @@
       var words = q.split(/\s+/);
       var hits = all.filter(function (p) { var t = partText(p).toLowerCase(); return words.every(function (w) { return t.indexOf(w) >= 0; }); }).sort(byItem);
       h += hits.length ? '<div class="card" style="margin-top:10px">' + hits.slice(0, 80).map(partRow).join('') + '</div>' : '<div class="empty">Nothing found for “' + esc(invSearch) + '”.</div>';
+    } else if (isWide()) {
+      // PC (Mark 12/9): categories down the left, the picked one open beside it
+      var cats = catList(all).filter(function (c) { return INV_CATS.indexOf(c) >= 0 || all.some(function (p) { return topCat(p) === c; }); });
+      if (cats.indexOf(invPick) < 0) invPick = cats[0];
+      var inCat = function (c) { return all.filter(function (p) { return topCat(p) === c; }); };
+      h += '<div class="split" id="split" style="margin-top:14px"><nav class="sec-nav">' + cats.map(function (c) {
+        var l = inCat(c);
+        return '<button class="' + (c === invPick ? 'on' : '') + '" data-act="invPick" data-cat="' + esc(c) + '"><span class="sn-name">' + esc(c) + '</span>' +
+          (l.some(isLowP) ? '<i class="sn-dot red" title="Low"></i>' : '') + '<span class="sn-n">' + l.length + '</span></button>';
+      }).join('') + '</nav><div class="split-body">';
+      h += invSection(invPick, invPick, inCat(invPick), ' cat-top') + '</div></div>';
     } else {
       catList(all).forEach(function (c) {
         var list = all.filter(function (p) { return topCat(p) === c; });
@@ -1025,7 +1037,7 @@
   // opening it shows a collapsible subsection for each, then any of its parts that have none.
   function invSection(key, label, list, cls, depth) {
     depth = depth || 1;
-    var open = !!invOpen[key], low = list.filter(isLowP).length;
+    var open = !!invOpen[key] || cls === ' cat-top', low = list.filter(isLowP).length;
     var h = '<button class="cat-h' + cls + (open ? ' open' : '') + '" data-act="invCat" data-cat="' + esc(key) + '" aria-expanded="' + open + '"><span class="tri">' + (open ? '▾' : '▸') + '</span>' +
       '<span class="cat-name">' + esc(label) + '</span><span class="count">' + list.length + '</span>' + (low ? '<span class="pill red">' + low + ' low</span>' : '') + '</button>';
     if (!open) return h;
@@ -1972,8 +1984,28 @@
       '<span class="main">' + top + '<div class="title">' + esc(it.name) + pills + '</div><div class="meta">' + meta + '</div></span>' +
       '<span class="qty' + qcls + '">' + esc(sFmt(q)) + '</span></button>';
   }
+  function splitTop() { var el = document.getElementById('split'); if (el && el.getBoundingClientRect().top < 70) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 84); }
   function stockSecKey(name) { return yardNow() + '|' + name; }
+  // PC (Mark 12/9): sections listed down the left of the page, the picked one shown beside it, instead of the long fold-out list.
+  var stockPick = {};
+  function isWide() { return !!(WIDE && WIDE.matches); }
+  function stockSplit(list, mode) {
+    var secs = bySection(list), key = yardNow() + '|' + mode;
+    var cur = secs.filter(function (g) { return g.name === stockPick[key]; })[0] || secs[0];
+    stockPick[key] = cur.name;
+    var nav = secs.map(function (g) {
+      var tally = mode === 'walk' ? g.items.filter(sToday).length + '/' + g.items.length : g.items.length;
+      var dot = mode === 'walk' ? (g.items.every(sToday) ? '<i class="sn-done">✓</i>' : '') :
+        (g.items.some(sLow) ? '<i class="sn-dot red" title="Low"></i>' : g.items.some(function (i) { return i.request; }) ? '<i class="sn-dot amber" title="Count wanted"></i>' : '');
+      return '<button class="' + (g === cur ? 'on' : '') + '" data-act="stockPick" data-mode="' + mode + '" data-cat="' + esc(g.name) + '">' +
+        '<span class="sn-name">' + esc(g.name || 'No section') + '</span>' + dot + '<span class="sn-n">' + tally + '</span></button>';
+    }).join('');
+    return '<div class="split" id="split"><nav class="sec-nav">' + nav + '</nav><div class="split-body">' +
+      '<h2 class="split-h">' + esc(cur.name || 'No section') + ' <span class="count">' + cur.items.length + '</span></h2>' +
+      '<div class="card">' + cur.items.map(function (i) { return stockRow(i, mode); }).join('') + '</div></div></div>';
+  }
   function stockSecs(list, mode) {
+    if (isWide() && !stockQ && list.length) return stockSplit(list, mode);
     var h = '';
     if (!stockQ && list.length) {
       var secs = bySection(list).map(function (g) { return g.name; }), allShut = secs.every(function (s) { return !stockOpenSecs[stockSecKey(s)]; });
@@ -2090,7 +2122,7 @@
         delete stockPend[it.id]; if (r && r.stock) setStock(r.stock); return { message: 'Saved ' + it.name + ': ' + sFmt(val) };
       }, function (e) { delete stockPend[it.id]; api('stockLoad').catch(function () {}); throw e; });
       render();
-      if (nxt) setTimeout(function () { formStockItem(nxt.id, 'walk'); }, 30);
+      if (nxt) { stockPick[yardNow() + '|walk'] = nxt.section; setTimeout(function () { formStockItem(nxt.id, 'walk'); }, 30); }
       return pr;
     });
     $('#saveBtn').textContent = mode === 'walk' ? 'Save and go to next' : 'Save count';
@@ -2373,6 +2405,8 @@
       case 'reopen': formReopen(id); break;
       case 'part': formPart(id); break;
       case 'order': formOrderInfo(id); break;
+      case 'invPick': invPick = el.dataset.cat; render(); splitTop(); break;
+      case 'stockPick': stockPick[yardNow() + '|' + el.dataset.mode] = el.dataset.cat; render(); splitTop(); break;
       case 'invCat':
         if (invOpen[el.dataset.cat]) delete invOpen[el.dataset.cat]; else invOpen[el.dataset.cat] = 1;
         store('monarch_invopen', JSON.stringify(invOpen)); render(); break;

@@ -22,7 +22,10 @@
   .label { background: #fff; border: 1px dashed #B9B2A8; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; }
   .label .hid { font-weight: 900; line-height: 1; letter-spacing: .02em; }
   .label .cap { font-weight: 700; color: #333; }
+  .label .qr { position: relative; }
   .label .qr svg { display: block; width: 100%; height: 100%; }
+  .label .qr img { position: absolute; left: 50%; top: 50%; width: 22%; height: 22%; transform: translate(-50%,-50%); border: 0.035in solid #fff; border-radius: 12%; background: #fff; }
+  .label .co { font-weight: 800; color: var(--red); letter-spacing: .02em; }
   .label .foot { color: #333; line-height: 1.25; }
   .label .code { font-family: ui-monospace, Menlo, Consolas, monospace; color: #555; }
   .msg { padding: 40px 16px; text-align: center; color: var(--muted); }
@@ -60,11 +63,11 @@
   'use strict';
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
   var SIZES = { // inches: page w/h, qr, number font, cap font, footer font
-    '4x6': { w: 4, h: 6, qr: 3.2, hid: 0.9, cap: 0.3, foot: 0.16 },
-    '6x10quarter': { w: 3, h: 5, page: [6, 10], per: 4, qr: 2.3, hid: 0.5, cap: 0.2, foot: 0.11, pad: 0.15 },
-    '6x10half': { w: 6, h: 5, page: [6, 10], per: 2, qr: 2.8, hid: 0.6, cap: 0.25, foot: 0.15, pad: 0.2 },
-    '6x10': { w: 6, h: 10, qr: 5, hid: 1.5, cap: 0.45, foot: 0.24 },
-    'letter': { w: 8.5, h: 11, qr: 5.5, hid: 1.6, cap: 0.5, foot: 0.25 }
+    '4x6': { w: 4, h: 6, qr: 2.5, hid: 0.8, cap: 0.28, co: 0.28, foot: 0.17 },
+    '6x10quarter': { w: 3, h: 5, page: [6, 10], per: 4, qr: 2.3, hid: 0.45, cap: 0.18, co: 0.19, foot: 0.12, pad: 0.12 },
+    '6x10half': { w: 6, h: 5, page: [6, 10], per: 2, qr: 2.55, hid: 0.5, cap: 0.22, co: 0.26, foot: 0.17, pad: 0.15 },
+    '6x10': { w: 6, h: 10, qr: 4.4, hid: 1.5, cap: 0.45, co: 0.45, foot: 0.3 },
+    'letter': { w: 8.5, h: 11, qr: 5.5, hid: 1.5, cap: 0.5, co: 0.5, foot: 0.3 }
   };
   var D = null;
   try { D = JSON.parse(localStorage.getItem('monarch_data') || 'null'); } catch (e) { D = null; }
@@ -94,7 +97,7 @@
     }).join('');
   }
   function qrSvg(text) {
-    var q = qrcode(0, 'M'); q.addData(text); q.make();
+    var q = qrcode(0, 'H'); q.addData(text); q.make();
     return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   }
   function draw() {
@@ -108,15 +111,15 @@
       '.label { width: ' + z.w + 'in; height: ' + z.h + 'in; padding: ' + (z.pad || 0.3) + 'in; gap: ' + (z.h * 0.025) + 'in; }' +
       '.label .qr { width: ' + z.qr + 'in; height: ' + z.qr + 'in; }' +
       '.label .hid { font-size: ' + z.hid + 'in; } .label .cap { font-size: ' + z.cap + 'in; }' +
-      '.label .foot { font-size: ' + z.foot + 'in; } .label .code { font-size: ' + (z.foot * 0.8) + 'in; }' +
+      '.label .co { font-size: ' + z.co + 'in; } .label .foot { font-size: ' + z.foot + 'in; } .label .code { font-size: ' + (z.foot * 0.8) + 'in; }' +
       (z.per ? '' : '@media screen { .label { zoom: ' + (z.w <= 4 ? 0.75 : 0.5) + '; } }');
     var on = {};
     Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { if (c.checked) on[c.dataset.id] = 1; });
     var L = list().filter(function (e) { return on[e.id]; });
     var one = function (e) {
       return '<div class="label"><div class="hid">' + esc(hid(e)) + '</div>' + (cap(e) ? '<div class="cap">' + esc(cap(e)) + '</div>' : '') +
-        '<div class="qr">' + qrSvg(base + '?q=' + e.qr) + '</div>' +
-        '<div class="foot">Monarch Concrete Products<br>Scan for hoist history and to log service</div><div class="code">' + esc(e.qr) + '</div></div>';
+        '<div class="qr">' + qrSvg(base + '?q=' + e.qr) + '<img src="icons/icon-192.png" alt=""></div>' +
+        '<div class="co">Monarch Products</div><div class="foot">Please scan for hoist history and to log all service and inspections.</div><div class="code">' + esc(e.qr) + '</div></div>';
     };
     var html = '';
     if (z.per) { for (var i = 0; i < L.length; i += z.per) html += '<div class="pg">' + L.slice(i, i + z.per).map(one).join('') + '</div>'; }

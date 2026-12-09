@@ -12,10 +12,12 @@
   // Without one (e.g. the Reliance tech's phone), the app shows only that hoist and lets them log service.
   var QR = String(qs.get('q') || '').trim().toUpperCase();
   var QRMODE = !!(QR && !TOKEN);
+  // ?app=inventory = opened from the "Monarch Inventory" home-screen icon: same app, starts on Inventory (Mark 12/9)
+  var APPMODE = qs.get('app') === 'inventory';
 
   var D = null;                 // data from the sheet
   var plant = store('monarch_plant') || '';
-  var tab = 'todo';
+  var tab = APPMODE ? 'stock' : 'todo';
   var stack = [];               // detail pages: {kind:'equip'|'issue', id}
   var search = '';
   var invSearch = '';
@@ -145,6 +147,7 @@
       if (body && body.rid) outboxRemove(body.rid); // the script answered (saved, or said why not): nothing to resend
       if (!res.ok) { var e = new Error(res.error || 'Something went wrong'); e.code = res.code; throw e; }
       if (res.data) setData(res.data);
+      else if (res.stock) setStock(res.stock); // Inventory saves send back just the stock list
       return res;
     }, function (e) { done(); throw e; });
   }
@@ -209,7 +212,9 @@
       if (hit) { plant = hit.plant; tab = 'equipment'; stack = [{ kind: 'equip', id: hit.id }]; }
       else setTimeout(function () { toast('That hoist sticker isn\u2019t on your plant list.', true); }, 300);
     }
-    if (D.sections && !D.sections.maint && tab !== 'deliveries') { tab = 'deliveries'; stack = []; }
+    var okTabs = tabsAllowed(); // a tab this person doesn't have: go to the first one they do (Inventory-only people land on Inventory)
+    if (okTabs.length && okTabs.indexOf(tab) < 0) { tab = okTabs[0]; stack = []; }
+    invBrand();
     if (QRMODE) { if (!plant || D.user.plants.indexOf(plant) < 0) plant = D.user.plants[0]; render(); return; } // don't keep a sticker visit as this phone's data
     try { localStorage.setItem('monarch_data', JSON.stringify(d)); } catch (e) { /* storage full: fine */ }
     if (!plant || D.user.plants.indexOf(plant) < 0) plant = D.user.plants[0];
@@ -292,19 +297,21 @@
     if (!D) return;
     hideSplash();
     renderPlantToggle();
-    var overdue = tasksHere().filter(function (t) { return taskState(t).n < 0; }).length;
-    $('#badgeTodo').textContent = overdue || '';
-    $('#badgeProblems').textContent = openIssuesHere().length || '';
-    $('#badgeInv').textContent = (D.parts ? needsOrder().length : 0) || '';
-    // Monarch Live (Mark 12/1): the Users tab says who sees Maintenance and who sees Deliveries
-    var sec = D.sections || { maint: true, del: false }, shown = 0;
-    document.querySelectorAll('.tabs button').forEach(function (b) {
-      var isDel = b.dataset.tab === 'deliveries';
-      b.hidden = isDel ? !sec.del : !sec.maint; if (!b.hidden) shown++;
+    // Monarch Live (Mark 12/1, 12/9): the Users tab says who sees Maintenance, Deliveries and Inventory.
+    // Up to 5 buttons on the bar; with more, the last is "More" and the person picks which stay on the bar.
+    var sec = D.sections || { maint: true, del: false }, allowed = tabsAllowed(), bar = barTabs(), shown = allowed.length, bdg = tabBadges();
+    var BADGE_EL = { todo: 'badgeTodo', problems: 'badgeProblems', inventory: 'badgeInv', deliveries: 'badgeDel', stock: 'badgeStock' };
+    Object.keys(BADGE_EL).forEach(function (t) { var el = document.getElementById(BADGE_EL[t]); if (el) el.textContent = bdg[t] || ''; });
+    document.querySelectorAll('#tabs button[data-tab]').forEach(function (b) {
+      b.hidden = bar.indexOf(b.dataset.tab) < 0;
       b.classList.toggle('on', b.dataset.tab === tab);
     });
-    if ($('#badgeDel')) $('#badgeDel').textContent = sec.del ? (unclaimedHere().length || '') : '';
-    $('#topTitle').textContent = tab === 'deliveries' && !stack.length ? 'Deliveries' : sec.maint ? 'Maintenance' : 'Deliveries';
+    var moreTabs = allowed.filter(function (t) { return bar.indexOf(t) < 0; });
+    $('#moreBtn').hidden = !moreTabs.length;
+    $('#moreBtn').classList.toggle('on', moreTabs.indexOf(tab) >= 0);
+    $('#badgeMore').textContent = moreTabs.reduce(function (n, t) { return n + (bdg[t] || 0); }, 0) || '';
+    $('#topTitle').textContent = !stack.length && tab === 'deliveries' ? 'Deliveries' : !stack.length && tab === 'stock' ? 'Inventory' :
+      sec.maint ? 'Maintenance' : sec.del ? 'Deliveries' : 'Inventory';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
     $('#usageBtn').hidden = !(D.user.owner && D.usage) || QRMODE;
@@ -322,14 +329,20 @@
     else if (tab === 'equipment') html += equipmentPage();
     else if (tab === 'inventory') html += inventoryPage();
     else if (tab === 'deliveries') html += deliveriesPage();
+    else if (tab === 'stock') html += stockPage();
     else html += problemsPage();
-    var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox|delSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
+    var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox|delSearchBox|stockSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
     view.innerHTML = html;
     if (keepFocus) { var sb = $('#' + keepFocus); if (sb) { sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); } }
   }
 
   function renderPlantToggle() {
     var el = $('#plantToggle');
+    if (tab === 'stock' && !stack.length && D.stock && !D.user.contractor) { // Inventory: every yard, for everyone (like the old app)
+      el.hidden = false;
+      el.innerHTML = ['NBT', 'ST'].map(function (y) { return '<button data-yard="' + y + '" class="' + (y === yardNow() ? 'on' : '') + '">' + PLANTS[y] + '</button>'; }).join('');
+      return;
+    }
     if (D.user.plants.length < 2) { el.hidden = true; return; }
     el.hidden = false;
     el.innerHTML = D.user.plants.map(function (p) {
@@ -1874,18 +1887,437 @@
     return h;
   }
 
+  // ------------------------------------------------------------ Inventory: yard stock (Mark 12/9)
+  // Mark's Monarch Inventory app, now a tab of Monarch Live. Works the same as before: Stock, Yard walk, Requests,
+  // Paste sheet. Item IDs (nb-001) stay, so paper count sheets still paste. Every yard is visible to everyone who
+  // has Inventory; the red bar at the top switches yards while on this tab.
+  var DAY = 864e5;
+  var yard = store('monarch_yard') || '';
+  var stockSub = store('monarch_stocksub') || 'stock';           // stock | walk | requests | sheet
+  var stockQ = '', stockFilter = 'all', walkFilter = 'todo';
+  var stockOpenSecs = {}; try { stockOpenSecs = JSON.parse(store('monarch_stockopen') || '{}') || {}; } catch (e) { stockOpenSecs = {}; }
+  var stockPend = {};                                               // counts saved but not back from the Sheet yet
+  var pasteText = '', review = null;
+
+  function sNum(v) { return typeof v === 'number' && isFinite(v); }
+  function sStart() { var d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function sAgo(t) {
+    if (!t) return 'never';
+    var d = Math.floor((sStart() - new Date(t).setHours(0, 0, 0, 0)) / DAY);
+    if (d <= 0) return 'today'; if (d === 1) return 'yesterday';
+    if (d < 14) return d + ' days ago'; if (d < 60) return Math.round(d / 7) + ' weeks ago';
+    return Math.round(d / 30) + ' months ago';
+  }
+  function sDate(t) { var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + '/' + String(d.getFullYear()).slice(2); }
+  function sFmt(v) { return v === null || v === undefined || v === '' ? '—' : String(v); }
+  function sParse(s) { s = String(s == null ? '' : s).trim(); if (s === '') return null; return /^\d+(\.\d+)?$/.test(s) ? Number(s) : s.slice(0, 40); }
+  function sWho(name, via) { if (!name || via === 'count sheet') return 'paper count'; return sameName(name, D.user.name) ? 'you' : name; }
+  function sLow(it) { return sNum(it.count) && sNum(it.min) && it.count <= it.min; }
+  function sStale(it) { return (it.updatedAt ? Math.floor((Date.now() - it.updatedAt) / DAY) : 9999) > ((D.stock && D.stock.staleDays) || 14); }
+  function sToday(it) { return (it.updatedAt || 0) >= sStart(); }
+  function stockAll() { return (D && D.stock && D.stock.items) || []; }
+  function yardNow() { if (yard !== 'NBT' && yard !== 'ST') yard = D.user.plants && D.user.plants[0] === 'ST' ? 'ST' : 'NBT'; return yard; }
+  function yardList() { var y = yardNow(); return stockAll().filter(function (i) { return i.yard === y; }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); }); }
+  function stockById(id) { return stockAll().find(function (i) { return i.id === id; }); }
+  function reqYards() { return (D.stock && D.stock.reqYards) || ['NBT', 'ST']; }
+  function stockRequests() {
+    var ys = reqYards();
+    return stockAll().filter(function (i) { return i.request && ys.indexOf(i.yard) >= 0; }).sort(function (a, b) { return (a.request.at || 0) - (b.request.at || 0); });
+  }
+  function sMatch(it, q) {
+    if (!q) return true;
+    var hay = (it.section + ' ' + it.name + ' ' + (it.note || '') + ' ' + it.id).toLowerCase().replace(/[“”]/g, '"');
+    return q.toLowerCase().split(/\s+/).filter(Boolean).every(function (w) { return hay.indexOf(w) >= 0; });
+  }
+  function bySection(list) {
+    var out = [], cur = null;
+    list.forEach(function (it) { if (!cur || cur.name !== it.section) { cur = { name: it.section, items: [] }; out.push(cur); } cur.items.push(it); });
+    return out;
+  }
+  // The Sheet's answer, with counts still on their way kept as typed (so a yard walk doesn't jump back)
+  function setStock(s) {
+    if (!D || !s) return;
+    Object.keys(stockPend).forEach(function (id) {
+      var it = s.items.find(function (i) { return i.id === id; }), p = stockPend[id];
+      if (it) { it.count = p.count; it.updatedAt = p.at; it.updatedBy = D.user.name; it.updatedVia = 'app'; it.request = null; }
+    });
+    D.stock = s;
+    if (!QRMODE) { try { localStorage.setItem('monarch_data', JSON.stringify(D)); } catch (e) { /* fine */ } }
+    render();
+  }
+  function stockSubs() {
+    var s = D.stock || {}, out = [['stock', 'Stock']];
+    if (s.walk !== false) out.push(['walk', 'Yard walk']);
+    if (reqYards().length) out.push(['requests', 'Requests']);
+    if (s.paste) out.push(['sheet', 'Paste sheet']);
+    return out;
+  }
+
+  function stockRow(it, mode) {
+    var low = sLow(it), req = !!it.request, today = sToday(it);
+    var cls = 'row stock-row' + (mode === 'walk' ? (today ? ' done-today' : '') : low ? ' overdue' : req ? ' soon' : '');
+    var meta = sAgo(it.updatedAt) + ' · ' + esc(sWho(it.updatedBy, it.updatedVia));
+    if (mode !== 'walk' && sStale(it)) meta = '<span class="old">' + meta + '</span>';
+    if (mode === 'req') meta = 'Asked by ' + esc(sWho(it.request.by)) + ' ' + sAgo(it.request.at) + (it.request.note ? ' · “' + esc(it.request.note) + '”' : '');
+    if (it.perDay > 0 && mode !== 'req') meta += ' · makes ' + it.perDay + '/day';
+    if (it.note && mode !== 'req') meta += ' · ' + esc(it.note);
+    var pills = (req && mode !== 'req' ? ' <span class="pill amber">Count wanted</span>' : '') + (low && mode !== 'walk' ? ' <span class="pill red">Low</span>' : '');
+    var top = mode === 'req' ? '<div class="meta" style="margin:0 0 2px">' + esc(PLANTS[it.yard] || it.yard) + ' · ' + esc(it.section) + '</div>' : '';
+    var q = it.count, qcls = q === null || q === undefined || q === '' ? ' none' : sNum(q) ? (low ? ' low' : '') : ' words';
+    return '<button class="' + cls + '" data-act="stockItem" data-id="' + esc(it.id) + '" data-mode="' + mode + '">' +
+      (mode === 'walk' ? '<span class="walk-check" aria-label="' + (today ? 'Counted today' : 'Not counted today') + '">✓</span>' : '') +
+      '<span class="main">' + top + '<div class="title">' + esc(it.name) + pills + '</div><div class="meta">' + meta + '</div></span>' +
+      '<span class="qty' + qcls + '">' + esc(sFmt(q)) + '</span></button>';
+  }
+  function stockSecKey(name) { return yardNow() + '|' + name; }
+  function stockSecs(list, mode) {
+    var h = '';
+    if (!stockQ && list.length) {
+      var secs = bySection(list).map(function (g) { return g.name; }), allShut = secs.every(function (s) { return !stockOpenSecs[stockSecKey(s)]; });
+      h += '<div class="fold-all"><button class="link" data-act="stockFoldAll" data-id="' + (allShut ? 'open' : 'shut') + '">' + (allShut ? 'Open all sections' : 'Close all sections') + '</button></div>';
+    }
+    bySection(list).forEach(function (g) {
+      var open = !!stockQ || !!stockOpenSecs[stockSecKey(g.name)];
+      var tally = mode === 'walk' ? g.items.filter(sToday).length + ' of ' + g.items.length : g.items.length;
+      var flags = open || mode === 'walk' ? '' : (g.items.some(sLow) ? ' <span class="pill red">Low</span>' : '') + (g.items.some(function (i) { return i.request; }) ? ' <span class="pill amber">Count wanted</span>' : '');
+      h += '<button class="cat-h' + (open ? ' open' : '') + '" data-act="stockSec" data-cat="' + esc(g.name) + '" aria-expanded="' + open + '"><span class="tri">' + (open ? '▾' : '▸') + '</span>' +
+        '<span class="cat-name">' + esc(g.name || 'No section') + flags + '</span><span class="count">' + tally + '</span></button>';
+      if (open) h += '<div class="card" style="margin-top:6px">' + g.items.map(function (i) { return stockRow(i, mode); }).join('') + '</div>';
+    });
+    return h;
+  }
+  function stockPage() {
+    if (!D.stock) return '<div class="empty">Inventory isn’t set up in the Sheet yet. Mark: run Monarch > First-time setup, then Import from Monarch Inventory.</div>';
+    var subs = stockSubs();
+    if (!subs.some(function (s) { return s[0] === stockSub; })) stockSub = 'stock';
+    var nReq = stockRequests().length;
+    var h = subs.length > 1 ? '<div class="seg" role="tablist">' + subs.map(function (s) {
+      return '<button class="' + (s[0] === stockSub ? 'on' : '') + '" data-act="stockSub" data-id="' + s[0] + '">' + s[1] +
+        (s[0] === 'requests' && nReq ? ' <b class="seg-n">' + nReq + '</b>' : '') + '</button>';
+    }).join('') + '</div>' : '';
+    if (stockSub === 'walk') return h + stockWalk();
+    if (stockSub === 'requests') return h + stockReqPage();
+    if (stockSub === 'sheet') return h + (review ? stockReview() : stockPastePage());
+    return h + stockList();
+  }
+  function stockList() {
+    var all = yardList();
+    var add = '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="stockAdd">+ Add an item to ' + esc(PLANTS[yardNow()]) + '</button></div>';
+    if (!all.length) return '<div class="empty">No items yet for ' + esc(PLANTS[yardNow()]) + '.</div>' + add;
+    var stale = (D.stock.staleDays || 14);
+    var chips = [['all', 'Everything', all.length], ['low', 'Low', all.filter(sLow).length], ['req', 'Count wanted', all.filter(function (i) { return i.request; }).length],
+                 ['stale', 'Older than ' + stale + ' days', all.filter(sStale).length]];
+    var list = all.filter(function (i) { return sMatch(i, stockQ); });
+    if (stockFilter === 'low') list = list.filter(sLow);
+    if (stockFilter === 'req') list = list.filter(function (i) { return i.request; });
+    if (stockFilter === 'stale') list = list.filter(sStale);
+    var h = '<input class="search" id="stockSearchBox" type="search" placeholder="Search, e.g. 6&quot; M or lids" value="' + esc(stockQ) + '" autocomplete="off">' +
+      '<div class="chips">' + chips.map(function (c) {
+        return '<button class="chip' + (stockFilter === c[0] ? ' on' : '') + '" data-act="stockFilter" data-id="' + c[0] + '">' + c[1] + ' <span>' + c[2] + '</span></button>';
+      }).join('') + '</div>';
+    if (!list.length) h += '<div class="empty">Nothing matches.</div>';
+    // a filter shows everything it found, open
+    if (stockFilter !== 'all' && !stockQ) h += list.length ? '<div class="card" style="margin-top:10px">' + list.map(function (i) { return stockRow(i, 'stock'); }).join('') + '</div>' : '';
+    else h += stockSecs(list, 'stock');
+    return h + add;
+  }
+  function stockWalk() {
+    var all = yardList();
+    if (!all.length) return '<div class="empty">No items yet for ' + esc(PLANTS[yardNow()]) + '.</div>';
+    var done = all.filter(sToday), mine = done.filter(function (i) { return sameName(i.updatedBy, D.user.name); }).length;
+    var pct = Math.round(done.length / all.length * 100);
+    var list = (walkFilter === 'todo' ? all.filter(function (i) { return !sToday(i); }) : all).filter(function (i) { return sMatch(i, stockQ); });
+    var h = '<div class="walk-card"><div class="walk-big">' + done.length + ' <span>of ' + all.length + ' counted today</span></div>' +
+      '<div class="walk-bar"><i style="width:' + pct + '%"></i></div><div class="sub">You did ' + mine + ' today. Tap an item to count it. Save takes you straight to the next one.</div></div>' +
+      '<div class="chips"><button class="chip' + (walkFilter === 'todo' ? ' on' : '') + '" data-act="walkFilter" data-id="todo">Left to do <span>' + (all.length - done.length) + '</span></button>' +
+      '<button class="chip' + (walkFilter === 'all' ? ' on' : '') + '" data-act="walkFilter" data-id="all">Everything <span>' + all.length + '</span></button></div>';
+    if (!list.length) return h + '<div class="allgood">' + (walkFilter === 'todo' ? 'Everything at ' + esc(PLANTS[yardNow()]) + ' has been counted today. Nice work.' : 'Nothing matches.') + '</div>';
+    return h + stockSecs(list, 'walk');
+  }
+  function stockReqPage() {
+    var reqs = stockRequests();
+    var h = '<h2>Counts people want</h2><div class="sub">Saving a count clears the request and emails the person who asked.</div>';
+    if (!reqs.length) return h + '<div class="empty">No open requests. To ask for one, tap any item and choose “Ask for a new count”.</div>';
+    reqYards().forEach(function (y) {
+      var r = reqs.filter(function (i) { return i.yard === y; });
+      if (r.length) h += '<div class="group-h">' + esc(PLANTS[y]) + ' <span class="count">' + r.length + '</span></div><div class="card">' + r.map(function (i) { return stockRow(i, 'req'); }).join('') + '</div>';
+    });
+    return h;
+  }
+
+  // ---- one item: count it, ask for a count, low-stock level / per day / note
+  function walkNext(after) {
+    var all = yardList().filter(function (i) { return sMatch(i, stockQ); }), idx = all.findIndex(function (i) { return i.id === after.id; });
+    return all.slice(idx + 1).find(function (i) { return !sToday(i); }) || all.find(function (i) { return !sToday(i) && i.id !== after.id; }) || null;
+  }
+  function formStockItem(id, mode) {
+    var it = stockById(id); if (!it) return;
+    var q = it.count, words = !(q === null || q === undefined || sNum(q));
+    var h = '<div class="eyebrow">' + esc(PLANTS[it.yard] || it.yard) + ' · ' + esc(it.section) + ' · ' + esc(it.id) + '</div><h3>' + esc(it.name) + '</h3>' +
+      '<div class="stock-now"><span class="n' + (words ? ' words' : '') + '">' + esc(sFmt(q)) + '</span><span class="m">counted ' + sAgo(it.updatedAt) +
+      (it.updatedAt ? ' (' + sDate(it.updatedAt) + ')' : '') + ' by ' + esc(sWho(it.updatedBy, it.updatedVia)) + '</span></div>';
+    if (it.perDay > 0) h += '<div class="sub" style="margin:6px 0 0">We can make about <b>' + it.perDay + '</b> a day.</div>';
+    if (it.note) h += '<div class="sub" style="margin:6px 0 0">Note: ' + esc(it.note) + '</div>';
+    if (it.request) h += '<div class="order-box amber">' + esc(sWho(it.request.by)).replace(/^./, function (c) { return c.toUpperCase(); }) + ' asked for a new count ' + sAgo(it.request.at) +
+      (it.request.note ? ': “' + esc(it.request.note) + '”' : '.') + '</div>';
+    h += '<div class="field"><label>New count</label><div class="stepper stock-step">' +
+      '<button type="button" class="btn btn-plain" data-act="sStep" data-d="-5">−5</button><button type="button" class="btn btn-plain" data-act="sStep" data-d="-1">−1</button>' +
+      '<input type="text" name="count" inputmode="' + (words ? 'text' : 'numeric') + '" value="' + esc(q == null ? '' : q) + '" autocomplete="off">' +
+      '<button type="button" class="btn btn-plain" data-act="sStep" data-d="1">+1</button><button type="button" class="btn btn-plain" data-act="sStep" data-d="5">+5</button></div>' +
+      '<div class="hint" style="margin-top:6px">Type a number, or words like “2 skids”. <button type="button" class="link" style="padding:0" data-act="sKbd">' + (words ? 'Use number keypad' : 'Type words instead') + '</button></div></div>' +
+      '<button type="button" class="btn btn-plain btn-block" data-act="stockSame">Count is still ' + esc(sFmt(q)) + '</button>';
+    if (!it.request) h += '<div class="field"><button type="button" class="btn btn-outline btn-block" data-act="stockAsk">Ask for a new count</button>' +
+      '<div id="reqForm" hidden style="margin-top:8px"><input type="text" id="reqNote" placeholder="Note (optional), e.g. quoting a job Monday" maxlength="120" class="search">' +
+      '<button type="button" class="btn btn-red btn-block" style="margin-top:8px" data-act="stockAskSend" data-id="' + esc(it.id) + '">Send request</button>' +
+      '<div class="hint">You’ll get an email when someone counts it.</div></div></div>';
+    else h += '<button type="button" class="link" data-act="stockAskCancel" data-id="' + esc(it.id) + '">Cancel this request</button>';
+    h += '<div class="field"><label>Recent changes</label><div class="card stock-hist" id="stockHist"><div class="row"><span class="main meta">Loading…</span></div></div></div>' +
+      '<details class="stock-more"><summary>Low-stock alert, per day and note</summary>' +
+      '<div class="field"><label>Turn red and email the low-stock list at or below</label><input type="number" id="sMin" inputmode="numeric" min="0" value="' + (sNum(it.min) ? it.min : '') + '" placeholder="No alert"></div>' +
+      '<div class="field"><label>How many we can make in a day</label><input type="number" id="sPerDay" inputmode="numeric" min="0" value="' + (sNum(it.perDay) ? it.perDay : '') + '" placeholder="Not set"></div>' +
+      '<div class="field"><label>Note</label><input type="text" id="sNote" maxlength="120" value="' + esc(it.note || '') + '" placeholder="e.g. 1 needs work"></div>' +
+      '<button type="button" class="btn btn-plain btn-block" data-act="stockMeta" data-id="' + esc(it.id) + '">Save these</button></details>';
+    openSheet(h, function (v) {
+      var val = sParse(v.count);
+      stockPend[it.id] = { count: val === null ? '' : val, at: Date.now() };
+      var cur = stockById(it.id);
+      if (cur) { cur.count = val; cur.updatedAt = Date.now(); cur.updatedBy = D.user.name; cur.updatedVia = 'app'; cur.request = null; }
+      var nxt = mode === 'walk' ? walkNext(it) : null;
+      var pr = api('stockSave', { itemId: it.id, value: val === null ? '' : val }).then(function (r) {
+        delete stockPend[it.id]; if (r && r.stock) setStock(r.stock); return { message: 'Saved ' + it.name + ': ' + sFmt(val) };
+      }, function (e) { delete stockPend[it.id]; api('stockLoad').catch(function () {}); throw e; });
+      render();
+      if (nxt) setTimeout(function () { formStockItem(nxt.id, 'walk'); }, 30);
+      return pr;
+    });
+    $('#saveBtn').textContent = mode === 'walk' ? 'Save and go to next' : 'Save count';
+    sheet.querySelector('[data-act=cancel]').textContent = mode === 'walk' ? 'Stop' : 'Cancel';
+    var cnt = sheet.querySelector('input[name=count]');
+    if (mode === 'walk' && !words) setTimeout(function () { try { cnt.focus(); cnt.select(); } catch (e) { /* fine */ } }, 60);
+    api('stockHistory', { itemId: it.id }).then(function (r) {
+      var el = $('#stockHist'); if (!el) return;
+      el.innerHTML = r.history.length ? r.history.map(function (l) {
+        return '<div class="row"><span class="main">' + esc(sFmt(l.from)) + ' → <b>' + esc(sFmt(l.to)) + '</b></span><span class="meta">' + (l.at ? sDate(l.at) : '') + ' · ' + esc(sWho(l.by, l.via)) + '</span></div>';
+      }).join('') : '<div class="row"><span class="main meta">No changes since the paper count.</span></div>';
+    }).catch(function () { var el = $('#stockHist'); if (el) el.parentNode.hidden = true; });
+  }
+  function stockQuick(action, payload, done) {
+    return api(action, payload).then(function (r) { if (r.stock) setStock(r.stock); closeSheet(); toast(r.message || 'Saved.'); if (done) done(); })
+      .catch(function (e) { toast(friendlyErr(e), true); });
+  }
+  function formStockAdd() {
+    var y = yardNow(), secs = [];
+    yardList().forEach(function (i) { if (secs.indexOf(i.section) < 0) secs.push(i.section); });
+    var h = '<div class="eyebrow">' + esc(PLANTS[y]) + '</div><h3>Add an item</h3>' +
+      '<div class="field"><label>Section</label><select name="section" id="sAddSec">' + secs.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') +
+      '<option value="__new">New section…</option></select><input type="text" name="newsec" id="sAddNewSec" placeholder="New section name" maxlength="60" hidden style="margin-top:8px"></div>' +
+      '<div class="field" id="sAfterWrap"><label>Goes after</label><select name="after" id="sAddAfter"></select></div>' +
+      '<div class="field"><label>Item name</label><input type="text" name="name" maxlength="80" placeholder="e.g. 4 x 4 w/ 2 x 4 Slot"></div>' +
+      '<div class="field"><label>Count now <span class="hint">(leave blank if not counted)</span></label><input type="text" name="count" inputmode="numeric"></div>';
+    openSheet(h, function (v) {
+      var section = v.section === '__new' ? v.newsec : v.section;
+      if (!section || !v.name) throw new Error('Give it a section and a name.');
+      var after = v.section === '__new' ? '' : v.after;
+      if (after === '__first') { var first = yardList().find(function (i) { return i.section === section; }); after = first ? '^' + first.id : ''; }
+      return api('stockAdd', { yard: y, section: section, name: v.name, value: v.count, afterId: after });
+    }, { wait: true });
+    $('#saveBtn').textContent = 'Add item';
+    var sel = $('#sAddSec');
+    var fill = function () {
+      var inSec = yardList().filter(function (i) { return i.section === sel.value; });
+      $('#sAfterWrap').hidden = !inSec.length;
+      $('#sAddAfter').innerHTML = inSec.map(function (i, n) { return '<option value="' + esc(i.id) + '"' + (n === inSec.length - 1 ? ' selected' : '') + '>' + esc(i.name) + '</option>'; }).join('') +
+        (inSec.length ? '<option value="__first">Put it first</option>' : '');
+      $('#sAddNewSec').hidden = sel.value !== '__new';
+    };
+    if (!secs.length) sel.value = '__new';
+    sel.onchange = fill; fill();
+  }
+
+  // ---- paste a count sheet (people with Paste count sheets = YES)
+  // Claude in the Monarch project reads a photo of the sheet and replies with lines like "nb-001 = 72"
+  // ("date: 2026-10-08" first; a ? at the end means hard to read). Every number is shown to check before saving.
+  function stockPastePage() {
+    return '<h2>Update from a count sheet</h2><div class="sub">Send a photo or PDF of the filled-in sheet to Claude in the Monarch project and ask it for paste lines. Paste what it sends back here. You’ll see every number to check before anything is saved.</div>' +
+      '<div class="field"><textarea class="paste" id="pasteBox" placeholder="date: 2026-10-08&#10;nb-001 = 72&#10;nb-002 = 75" autocomplete="off" spellcheck="false">' + esc(pasteText) + '</textarea></div>' +
+      '<button class="btn btn-red btn-block" data-act="readPaste">Check these counts</button>';
+  }
+  function readPaste() {
+    var byId = {}; stockAll().forEach(function (i) { byId[i.id.toLowerCase()] = i; });
+    var today = localToday(), date = null, rows = [], unmatched = [], seen = {};
+    pasteText.split(/\r?\n/).forEach(function (line) {
+      line = line.replace(/[`*]/g, '').trim(); if (!line) return;
+      var dm = /^date\s*[:=]\s*(\d{4}-\d{2}-\d{2})/i.exec(line);
+      if (dm) { date = dm[1]; return; }
+      var m = /^((?:nb|st)-[\w]+)\s*[=:|,\t]\s*(.*?)\s*(\?)?\s*$/i.exec(line);
+      if (!m) { unmatched.push({ label: line, value: '' }); return; }
+      var it = byId[m[1].toLowerCase()];
+      if (!it) { unmatched.push({ label: m[1], value: m[2] }); return; }
+      if (seen[it.id]) return; seen[it.id] = 1;
+      var v = sParse(m[2]);
+      rows.push({ id: it.id, value: v === null ? '' : String(v), sure: !m[3], on: !m[3] && v !== null });
+    });
+    if (!rows.length) { toast('No counts found. Each line should look like nb-001 = 72.', true); return; }
+    var ys = []; rows.forEach(function (r) { var y = PLANTS[stockById(r.id).yard]; if (ys.indexOf(y) < 0) ys.push(y); });
+    review = { yard: ys.join(' and '), date: date && date <= today ? date : today, rows: rows, unmatched: unmatched };
+    render(); window.scrollTo(0, 0);
+  }
+  function sheetStamp(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return Date.now();
+    var noon = new Date(+m[1], +m[2] - 1, +m[3], 12).getTime();
+    return noon < sStart() ? noon : Date.now();
+  }
+  function stockReview() {
+    var stamp = sheetStamp(review.date), newer = function (it) { return (it.updatedAt || 0) > stamp; };
+    review.rows.forEach(function (r) { var it = stockById(r.id); if (it && newer(it)) r.on = false; });
+    var rows = review.rows.filter(function (r) { return stockById(r.id); }).sort(function (a, b) { return (stockById(a.id).order || 0) - (stockById(b.id).order || 0); });
+    var changed = rows.filter(function (r) { return String(r.value) !== String(sFmt(stockById(r.id).count)); }).length;
+    var nOn = rows.filter(function (r) { return r.on; }).length, nNewer = rows.filter(function (r) { return newer(stockById(r.id)); }).length;
+    var two = review.yard.indexOf(' and ') >= 0;
+    var h = '<h2>Check the counts</h2><div class="sub">' + rows.length + ' items read for ' + esc(review.yard) + ', ' + changed + ' different from the app. Orange ones were hard to read. Fix any number, untick anything wrong, then save.</div>' +
+      '<div class="field"><label>Date the sheet was counted</label><input type="date" id="rvDate" class="search" value="' + esc(review.date) + '"></div>' +
+      (nNewer ? '<div class="order-box amber">' + nNewer + (nNewer === 1 ? ' item has' : ' items have') + ' a newer count in the app than this sheet, so ' + (nNewer === 1 ? 'it' : 'they') + ' won’t be saved. Greyed out below.</div>' : '') +
+      '<div class="review">';
+    rows.forEach(function (r) {
+      var it = stockById(r.id), nw = newer(it), same = String(r.value) === String(sFmt(it.count));
+      var note = nw ? ' · newer count ' + sDate(it.updatedAt) + ' by ' + esc(sWho(it.updatedBy, it.updatedVia)) + ', not saving' : (r.sure ? '' : ' · hard to read');
+      h += '<label class="rv' + (nw ? ' newer' : r.sure ? '' : ' unsure') + '"><input type="checkbox" data-rv="' + esc(r.id) + '"' + (r.on ? ' checked' : '') + (nw ? ' disabled' : '') + '>' +
+        '<span class="rv-name">' + esc(it.name) + '<span class="meta">' + (two ? esc(PLANTS[it.yard]) + ' · ' : '') + esc(it.section) + ' · app has ' + esc(sFmt(it.count)) + (same ? ' (same)' : '') + note + '</span></span>' +
+        '<input type="text" data-rvv="' + esc(r.id) + '" value="' + esc(r.value) + '" aria-label="Count for ' + esc(it.name) + '"' + (nw ? ' disabled' : '') + '></label>';
+    });
+    h += '</div>';
+    if (review.unmatched.length) h += '<h2>On the sheet but not in the app</h2><div class="sub">Add these as items first if they should be tracked.</div><div class="card">' +
+      review.unmatched.map(function (u) { return '<div class="row"><span class="main">' + esc(u.label) + '</span><span class="meta">' + esc(u.value) + '</span></div>'; }).join('') + '</div>';
+    h += '<div class="btn-row stock-savebar"><button class="btn btn-red" data-act="pasteSave"' + (nOn ? '' : ' disabled') + '>Save ' + nOn + ' count' + (nOn === 1 ? '' : 's') + '</button>' +
+      '<button class="btn btn-plain" data-act="pasteCancel">Cancel</button></div>';
+    return h;
+  }
+  function pasteSave() {
+    review.date = ($('#rvDate') || {}).value || review.date;
+    var todo = review.rows.filter(function (r) { return r.on; }).map(function (r) { return { id: r.id, value: r.value }; });
+    showBusy('Saving counts…');
+    api('stockPaste', { rows: todo, date: review.date }).then(function (r) {
+      hideBusy(); review = null; pasteText = ''; stockSub = 'stock'; store('monarch_stocksub', 'stock');
+      if (r.stock) setStock(r.stock); toast(r.message);
+    }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
+  }
+  // keeps the list fresh while it's open (like the old app): every 30 seconds, not while typing or saving
+  setInterval(function () {
+    if (!D || !D.sections || !D.sections.stock || tab !== 'stock' || stack.length || document.hidden || !sheetWrap.hidden || QRMODE) return;
+    if (stockSub === 'sheet' || jobs.length || Object.keys(stockPend).length) return;
+    api('stockLoad').then(function (r) { if (r.stock) setStock(r.stock); }).catch(function () { /* next time */ });
+  }, 30000);
+
+  // ---- bottom bar: up to 5 buttons. With more sections than that, the last one is "More" (Mark 12/9).
+  var TAB_ORDER = ['todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock'];
+  var TAB_NAMES = { todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory' };
+  var BAR_MAX = 5;
+  function tabsAllowed() {
+    var s = (D && D.sections) || { maint: true };
+    if (D && D.user && D.user.contractor) return [];
+    return TAB_ORDER.filter(function (t) { return t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : s.maint !== false; });
+  }
+  function barPick() { var p = null; try { p = JSON.parse(store('monarch_bar') || 'null'); } catch (e) { p = null; } return Array.isArray(p) ? p : ['todo', 'inventory', 'deliveries', 'stock']; }
+  function barTabs() {
+    var all = tabsAllowed();
+    if (all.length <= BAR_MAX) return all;
+    var pick = barPick().filter(function (t) { return all.indexOf(t) >= 0; });
+    all.forEach(function (t) { if (pick.length < BAR_MAX - 1 && pick.indexOf(t) < 0) pick.push(t); });
+    pick = pick.slice(0, BAR_MAX - 1);
+    return TAB_ORDER.filter(function (t) { return pick.indexOf(t) >= 0; });
+  }
+  function tabBadges() {
+    return { todo: tasksHere().filter(function (t) { return taskState(t).n < 0; }).length, problems: openIssuesHere().length,
+             inventory: D.parts ? needsOrder().length : 0, deliveries: D.sections && D.sections.del ? unclaimedHere().length : 0,
+             stock: D.stock ? stockRequests().length : 0 };
+  }
+  function formMore() {
+    var all = tabsAllowed(), bar = barTabs(), b = tabBadges(), hidden = all.filter(function (t) { return bar.indexOf(t) < 0; });
+    var h = '<h3>More</h3><div class="card" style="margin-top:8px">' + hidden.map(function (t) {
+      return '<button type="button" class="row" data-tab="' + t + '"><span class="main"><div class="title">' + TAB_NAMES[t] + '</div></span>' +
+        (b[t] ? '<span class="pill red">' + b[t] + '</span>' : '') + '<span class="chev">›</span></button>';
+    }).join('') +
+      (D.user.owner && D.usage ? '<button type="button" class="row" data-act="openUsage"><span class="main"><div class="title">Who’s using the app</div></span><span class="chev">›</span></button>' : '') + '</div>' +
+      '<div class="field"><label>Your bottom bar <span class="hint">(pick ' + (BAR_MAX - 1) + '; the rest stay here under More)</span></label><div class="card bar-pick">' +
+      all.map(function (t) {
+        return '<label class="row"><input type="checkbox" data-bar="' + t + '"' + (bar.indexOf(t) >= 0 ? ' checked' : '') + '><span class="main">' + TAB_NAMES[t] + '</span></label>';
+      }).join('') + '</div><div class="hint" style="margin-top:6px">Saved on this phone.</div></div>';
+    if (D.sections && D.sections.stock) h += invIconHelp();
+    openSheet(h, function () {
+      var pick = Array.prototype.map.call(sheet.querySelectorAll('input[data-bar]:checked'), function (x) { return x.dataset.bar; });
+      if (pick.length !== BAR_MAX - 1) throw new Error('Pick ' + (BAR_MAX - 1) + ' for the bar (you picked ' + pick.length + ').');
+      store('monarch_bar', JSON.stringify(pick));
+      if (pick.indexOf(tab) < 0 && !stack.length) render(); else render();
+      return null;
+    });
+    $('#saveBtn').textContent = 'Save bar';
+    sheet.querySelector('[data-act=cancel]').textContent = 'Close';
+  }
+  // A second home-screen icon, "Monarch Inventory", that opens this same app straight to Inventory (Mark 12/9)
+  function invIconUrl() { return location.origin + location.pathname + '?app=inventory&u=' + encodeURIComponent(TOKEN); }
+  function invIconHelp() {
+    return '<details class="stock-more"><summary>Add a “Monarch Inventory” icon to this phone</summary>' +
+      '<div class="sub" style="margin-top:8px">It opens this same app straight to Inventory. Tap the button, then: iPhone: Share › Add to Home Screen. Android: ⋮ › Add to Home screen.</div>' +
+      '<a class="btn btn-plain btn-block" href="' + esc(invIconUrl()) + '">Open Monarch Inventory</a></details>';
+  }
+  // Opened as Monarch Inventory (or the person only has Inventory): the page names itself that, so
+  // "Add to Home Screen" makes an icon called Monarch Inventory that opens straight to Inventory.
+  function invBrand() {
+    var only = D && D.sections && D.sections.stock && !D.sections.maint && !D.sections.del;
+    if (!(APPMODE || only)) return;
+    document.title = 'Monarch Inventory';
+    var m = document.querySelector('meta[name=apple-mobile-web-app-title]'); if (m) m.content = 'Monarch Inventory';
+    var l = document.querySelector('link[rel=manifest]'); if (l && !/inventory/.test(l.getAttribute('href'))) l.setAttribute('href', 'inventory.webmanifest');
+    if (!/[?&]app=inventory/.test(location.search) && TOKEN) {
+      try { history.replaceState(null, '', location.pathname + '?app=inventory&u=' + encodeURIComponent(TOKEN)); } catch (e) { /* fine */ }
+    }
+  }
+
   // ------------------------------------------------------------ events
   function go(kind, id) { stack.push({ kind: kind, id: id }); render(); window.scrollTo(0, 0); }
 
   document.addEventListener('click', function (ev) {
-    var el = ev.target.closest('[data-act],[data-tab],[data-plant],[data-tab-go]');
+    var el = ev.target.closest('[data-act],[data-tab],[data-plant],[data-tab-go],[data-yard]');
     if (!el) return;
-    if (el.dataset.tab || el.dataset.tabGo) { tab = el.dataset.tab || el.dataset.tabGo; stack = []; render(); window.scrollTo(0, 0); return; }
+    if (el.dataset.tab || el.dataset.tabGo) {
+      if (el.closest('#sheet')) closeSheet(); // picked from the More menu
+      tab = el.dataset.tab || el.dataset.tabGo; stack = []; render(); window.scrollTo(0, 0); return;
+    }
+    if (el.dataset.yard) { yard = el.dataset.yard; store('monarch_yard', yard); review = null; render(); return; }
     if (el.dataset.plant) { plant = el.dataset.plant; store('monarch_plant', plant); stack = []; render(); return; }
     var a = el.dataset.act, id = el.dataset.id, eq = el.dataset.equip;
     if (el.tagName === 'A' && a) ev.preventDefault();
     switch (a) {
       case 'cancel': closeSheet(); break;
+      case 'more': formMore(); break;
+      case 'stockSub': stockSub = id; store('monarch_stocksub', id); stockQ = ''; render(); window.scrollTo(0, 0); break;
+      case 'stockFilter': stockFilter = stockFilter === id && id !== 'all' ? 'all' : id; render(); break;
+      case 'walkFilter': walkFilter = id; render(); break;
+      case 'stockSec':
+        var sk = stockSecKey(el.dataset.cat);
+        if (stockOpenSecs[sk]) delete stockOpenSecs[sk]; else stockOpenSecs[sk] = 1;
+        store('monarch_stockopen', JSON.stringify(stockOpenSecs)); render(); break;
+      case 'stockFoldAll':
+        bySection(yardList()).forEach(function (g) { if (id === 'open') stockOpenSecs[stockSecKey(g.name)] = 1; else delete stockOpenSecs[stockSecKey(g.name)]; });
+        store('monarch_stockopen', JSON.stringify(stockOpenSecs)); render(); break;
+      case 'stockItem': formStockItem(id, el.dataset.mode === 'walk' ? 'walk' : 'stock'); break;
+      case 'stockAdd': formStockAdd(); break;
+      case 'sStep':
+        var sc = sheet.querySelector('input[name=count]'), scv = sParse(sc.value), sit = null;
+        sc.value = Math.max(0, (sNum(scv) ? scv : 0) + Number(el.dataset.d)); sc.setAttribute('inputmode', 'numeric'); break;
+      case 'sKbd':
+        var kc = sheet.querySelector('input[name=count]'); kc.setAttribute('inputmode', kc.getAttribute('inputmode') === 'text' ? 'numeric' : 'text'); kc.blur(); kc.focus(); break;
+      case 'stockSame':
+        var sf = $('form', sheet), sv = sheet.querySelector('input[name=count]'), si = sheet.querySelector('[data-act=stockMeta]');
+        var cur0 = si ? stockById(si.dataset.id) : null; if (cur0) sv.value = cur0.count == null ? '' : cur0.count;
+        if (sf.requestSubmit) sf.requestSubmit(); else $('#saveBtn', sf).click(); break;
+      case 'stockAsk': $('#reqForm').hidden = false; $('#reqNote').focus(); break;
+      case 'stockAskSend': stockQuick('stockRequest', { itemId: id, note: ($('#reqNote') || {}).value || '' }); break;
+      case 'stockAskCancel': stockQuick('stockCancel', { itemId: id }); break;
+      case 'stockMeta': stockQuick('stockDetails', { itemId: id, min: $('#sMin').value.trim(), perDay: $('#sPerDay').value.trim(), note: $('#sNote').value.trim() }); break;
+      case 'readPaste': pasteText = ($('#pasteBox') || {}).value || pasteText; readPaste(); break;
+      case 'pasteSave': pasteSave(); break;
+      case 'pasteCancel': review = null; render(); break;
       case 'sheetX': tryCloseSheet(); break;
       case 'viewPhoto': openViewer(el.dataset.gallery.split(' '), +el.dataset.i); break;
       case 'vClose': closeViewer(); break;
@@ -1982,6 +2414,14 @@
     if (ev.target.id === 'invSearchBox') { invSearch = ev.target.value; render(); }
     if (ev.target.id === 'formSearchBox') { formSearch = ev.target.value; render(); }
     if (ev.target.id === 'delSearchBox') { delSearch = ev.target.value; render(); }
+    if (ev.target.id === 'stockSearchBox') { stockQ = ev.target.value; render(); }
+    if (ev.target.id === 'pasteBox') pasteText = ev.target.value;
+    if (ev.target.dataset && ev.target.dataset.rvv && review) { var rr = review.rows.find(function (r) { return r.id === ev.target.dataset.rvv; }); if (rr) rr.value = ev.target.value; }
+  });
+  view.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (t.dataset && t.dataset.rv && review) { var rr = review.rows.find(function (r) { return r.id === t.dataset.rv; }); if (rr) { rr.on = t.checked; render(); } }
+    if (t.id === 'rvDate' && review) { review.date = t.value || review.date; render(); }
   });
   sheet.addEventListener('input', function (ev) {
     if (ev.target.id !== 'delPickBox') return;

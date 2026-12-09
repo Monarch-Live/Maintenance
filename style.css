@@ -296,3 +296,45 @@ body.no-tabs .toast, body.no-tabs .jobbar { bottom: calc(16px + env(safe-area-in
 .ug-cell i.ug-l1 { background: #F2A7B3; } .ug-cell i.ug-l2 { background: #DE5A70; } .ug-cell i.ug-l3 { background: var(--red); }
 .ug-n { flex: none; width: 26px; white-space: nowrap; text-align: right; font-weight: 700; font-size: 14px; }
 .ug-head .ug-n { font-size: 11px; }
+
+/* ---------- Inventory: yard stock (Mark 12/9) */
+.seg { display: flex; gap: 4px; background: #EDE6DD; border-radius: 12px; padding: 4px; margin: 2px 0 12px; overflow-x: auto; }
+.seg button { flex: 1 0 auto; border: 0; background: none; border-radius: 9px; padding: 9px 10px; font-weight: 700; font-size: 14px; color: var(--muted); min-height: 40px; white-space: nowrap; }
+.seg button.on { background: #fff; color: var(--red); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.seg-n { display: inline-block; background: var(--red); color: #fff; border-radius: 9px; font-size: 11px; min-width: 18px; height: 18px; line-height: 18px; padding: 0 5px; margin-left: 2px; }
+.fold-all { text-align: right; margin-top: 4px; } .fold-all .link { padding: 6px 2px; font-size: 14px; }
+.stock-row .qty { min-width: 52px; height: auto; line-height: 1.1; padding: 6px 8px; font-size: 20px; font-variant-numeric: tabular-nums; background: var(--tan-soft); color: var(--ink); }
+.stock-row .qty.low { background: var(--red-soft); color: var(--red); }
+.stock-row .qty.none { color: #B9B0A6; }
+.stock-row .qty.words { font-size: 14px; max-width: 110px; overflow-wrap: anywhere; }
+.stock-row .title .pill { margin-left: 4px; vertical-align: 1px; }
+.stock-row .old { color: #A39A90; font-style: italic; }
+.walk-check { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); display: flex; align-items: center; justify-content: center; font-weight: 800; color: transparent; }
+.stock-row.done-today .walk-check { background: var(--green); border-color: var(--green); color: #fff; }
+.stock-row.done-today { background: #FAFDF9; }
+.walk-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.walk-big { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; } .walk-big span { font-size: 17px; color: var(--muted); font-weight: 600; }
+.walk-bar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; margin: 10px 0 6px; }
+.walk-bar i { display: block; height: 100%; background: var(--green); transition: width .3s; }
+.eyebrow { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--tan); margin-bottom: 2px; padding-right: 34px; }
+.stock-now { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.stock-now .n { font-size: 40px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.stock-now .n.words { font-size: 22px; }
+.stock-now .m { color: var(--muted); font-size: 14px; }
+.stock-step .btn { width: 52px; font-size: 17px; }
+.stock-step input { min-width: 0; font-size: 20px !important; }
+.stock-hist .row { padding: 8px 12px; font-size: 14px; }
+.stock-more { margin: 14px 0 4px; } .stock-more summary { cursor: pointer; font-weight: 650; color: var(--red); padding: 8px 0; }
+textarea.paste { width: 100%; min-height: 180px; padding: 12px; border: 1.5px solid rgba(200, 16, 46, .45); border-radius: 10px; font: 15px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.review { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.rv { display: grid; grid-template-columns: auto minmax(0, 1fr) 90px; gap: 10px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.rv.unsure { border: 2px solid var(--amber); background: var(--amber-soft); }
+.rv.newer { opacity: .55; }
+.rv input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--red); }
+.rv-name { font-weight: 700; overflow-wrap: anywhere; } .rv-name .meta { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.rv input[type=text] { width: 100%; min-height: 42px; padding: 8px 10px; text-align: right; font-weight: 700; border: 1px solid #CFC7BD; border-radius: 8px; }
+.stock-savebar { position: sticky; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 8px); background: var(--bg); padding: 10px 0 4px; margin-top: 12px; }
+body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
+.bar-pick .row { padding: 10px 14px; font-weight: 650; cursor: pointer; }
+.bar-pick input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--red); }
+.seg button { flex: 1 1 auto; padding: 9px 6px; font-size: 13.5px; }

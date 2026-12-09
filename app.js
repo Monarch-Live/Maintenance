@@ -218,7 +218,7 @@
 
   function load(quiet) {
     var btn = $('#refreshBtn'); btn.classList.add('spin');
-    return api('load').then(function () { D.offline = false; render(); setTimeout(maybeAskPhone, 450); if (!resent) { resent = true; if (!QRMODE) resendOutbox(); } })
+    return api('load').then(function () { D.offline = false; render(); setTimeout(maybeAskPhone, 450); setTimeout(usagePing, 1500); if (!resent) { resent = true; if (!QRMODE) resendOutbox(); } })
       .catch(function (e) {
         if (e.code === 'BADTOKEN' && QRMODE) return showMessage('Sticker not recognized', 'This hoist sticker isn\u2019t on Monarch\u2019s list any more. Please let Monarch know, or use the hoist link Monarch gave you.');
         if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return askForLink('Link not recognized', 'This app tried the code <b>' + esc(TOKEN) + '</b>, which isn\u2019t on the list.'); }
@@ -307,6 +307,8 @@
     $('#topTitle').textContent = tab === 'deliveries' && !stack.length ? 'Deliveries' : sec.maint ? 'Maintenance' : 'Deliveries';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
+    $('#usageBtn').hidden = !(D.user.owner && D.usage) || QRMODE;
+    usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', usage: 'usage' }[top.kind] : tab);
     $('#tabs').hidden = !!D.user.contractor || shown < 2;
     document.body.classList.toggle('no-tabs', !!D.user.contractor || shown < 2);
     document.body.classList.toggle('contractor', !!D.user.contractor);
@@ -315,6 +317,7 @@
     else if (top && top.kind === 'issue') html += issuePage(top.id);
     else if (top && top.kind === 'hoists') html += hoistsPage();
     else if (top && top.kind === 'forms') html += formsPage();
+    else if (top && top.kind === 'usage') html += usagePage();
     else if (tab === 'todo') html += todoPage();
     else if (tab === 'equipment') html += equipmentPage();
     else if (tab === 'inventory') html += inventoryPage();
@@ -1795,6 +1798,82 @@
     img.addEventListener('pointerup', up); img.addEventListener('pointercancel', up);
   }
 
+  // ------------------------------------------------------------ who uses the app (Mark 12/9, owners see it)
+  // After the app has loaded it sends one small "ping" on the side, so it never slows anything down.
+  // An "open" counts when the app starts or comes back after 30+ minutes away. The ping also says which sections the
+  // person looked at today (each section is sent once a day). The Sheet keeps one Usage row per person per day.
+  var USAGE_GAP = 30 * 60 * 1000, usageData = null, usageErr = '';
+  function usageState() {
+    var u = null; try { u = JSON.parse(store('monarch_usage') || 'null'); } catch (e) { u = null; }
+    var d = localToday();
+    if (!u || u.day !== d) u = { day: d, sent: {}, todo: {}, seen: u && u.seen || 0 };
+    return u;
+  }
+  function usageNote(sec) {
+    if (!D || !D.usage || QRMODE || !sec) return;
+    var u = usageState(); if (u.sent[sec] || u.todo[sec]) return;
+    u.todo[sec] = 1; store('monarch_usage', JSON.stringify(u));
+  }
+  function usagePing(away) {
+    if (!D || !D.usage || D.user.contractor || QRMODE || !API || !TOKEN) return;
+    var u = usageState(), open = !away && Date.now() - (u.seen || 0) >= USAGE_GAP, secs = Object.keys(u.todo);
+    u.seen = Date.now();
+    if (!open && !secs.length) { store('monarch_usage', JSON.stringify(u)); return; }
+    secs.forEach(function (s) { u.sent[s] = 1; }); u.todo = {};
+    store('monarch_usage', JSON.stringify(u));
+    var body = JSON.stringify({ action: 'ping', u: TOKEN, open: open, secs: secs });
+    try {
+      if (away && navigator.sendBeacon) { navigator.sendBeacon(API, new Blob([body], { type: 'text/plain;charset=utf-8' })); return; }
+      fetch(API, { method: 'POST', redirect: 'follow', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body }).catch(function () {});
+    } catch (e) { /* fine: this is only for the usage chart */ }
+  }
+  function usageAway() { usagePing(true); }
+  function fetchUsage() {
+    usageErr = '';
+    api('usage').then(function (r) { usageData = r.usage; render(); }, function (e) { usageErr = friendlyErr(e); render(); });
+  }
+  function usageLast(p, T, short) {
+    if (!p.last) return short ? 'Never' : 'Never opened';
+    var n = days(p.last, T);
+    return n <= 0 ? 'Today' + (p.lastTime && !short ? ' ' + esc(p.lastTime) : '') : n === 1 ? 'Yesterday' : n < 30 ? n + ' days ago' : 'Last ' + full(p.last);
+  }
+  function usagePage() {
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Who’s using the app</h1>';
+    if (usageErr) return h + '<div class="empty">Couldn’t load it: ' + esc(usageErr) + '<br><br><button class="btn btn-plain" data-act="openUsage">Try again</button></div>';
+    if (!usageData) return h + '<div class="loading">Loading…</div>';
+    var T = usageData.today, cols = [];
+    for (var i = 13; i >= 0; i--) cols.push(addDaysYmd(T, -i));
+    var within = function (p, n) { return Object.keys(p.days).filter(function (d) { return days(d, T) < n; }); };
+    var ppl = usageData.people.slice().sort(function (a, b) {
+      return String(b.last).localeCompare(String(a.last)) || within(b, 30).length - within(a, 30).length || a.name.localeCompare(b.name);
+    });
+    var wk = ppl.filter(function (p) { return within(p, 7).length; }).length, mo = ppl.filter(function (p) { return within(p, 30).length; }).length;
+    h += '<div class="usage-sum"><div><b>' + wk + '</b> of ' + ppl.length + '<span>used it in the last 7 days</span></div>' +
+         '<div><b>' + mo + '</b> of ' + ppl.length + '<span>used it in the last 30 days</span></div></div>';
+    h += '<h2>Last 2 weeks</h2><div class="card usage-grid"><div class="ug-row ug-head"><span class="ug-name"></span>' +
+      cols.map(function (d) { var wd = new Date(utc(d)).getUTCDay(); return '<span class="ug-cell' + (wd === 0 ? ' sun' : '') + '">' + 'SMTWTFS'.charAt(wd) + '</span>'; }).join('') +
+      '<span class="ug-n">7d</span><span class="ug-n">30d</span></div>' +
+      ppl.map(function (p) {
+        return '<div class="ug-row"><span class="ug-name">' + esc(p.name) + '<small>' + usageLast(p, T, true) + '</small></span>' +
+          cols.map(function (d) {
+            var n = p.days[d] || 0;
+            return '<span class="ug-cell"><i class="ug-l' + Math.min(n, 3) + '" title="' + full(d) + ': ' + (n ? 'opened ' + n + (n === 1 ? ' time' : ' times') : 'not used') + '"></i></span>';
+          }).join('') +
+          '<span class="ug-n">' + within(p, 7).length + '</span><span class="ug-n">' + within(p, 30).length + '</span></div>';
+      }).join('') + '</div>' +
+      '<div class="sub" style="margin-top:6px">Each square is a day; darker means opened more times that day. 7d and 30d = how many days they used it.</div>';
+    h += '<h2>Last 30 days</h2><div class="card">' + ppl.map(function (p) {
+      var opens = within(p, 30).reduce(function (a, d) { return a + p.days[d]; }, 0);
+      var secs = Object.keys(p.secs).sort(function (a, b) { return p.secs[b] - p.secs[a] || a.localeCompare(b); }).filter(function (s) { return s !== 'Usage'; });
+      return '<div class="row"><span class="main"><div class="title">' + esc(p.name) + ' <span class="pill">' + esc(p.plant === 'Both' ? 'Both plants' : PLANTS[p.plant] || p.plant) + '</span></div>' +
+        '<div class="meta">' + usageLast(p, T) + (opens ? ' · opened ' + opens + (opens === 1 ? ' time' : ' times') : '') +
+        (p.logged ? ' · ' + p.logged + (p.logged === 1 ? ' thing' : ' things') + ' logged' : '') + '</div>' +
+        (secs.length ? '<div class="meta">Uses: ' + secs.map(esc).join(', ') + '</div>' : '') + '</span></div>';
+    }).join('') + '</div>' +
+    '<div class="sub" style="margin-top:6px">From the Usage tab in the Google Sheet (one row per person per day). “Logged” counts their entries on the History tab.</div>';
+    return h;
+  }
+
   // ------------------------------------------------------------ events
   function go(kind, id) { stack.push({ kind: kind, id: id }); render(); window.scrollTo(0, 0); }
 
@@ -1820,6 +1899,7 @@
       case 'openIssue': go('issue', id); break;
       case 'openHoists': go('hoists'); break;
       case 'openForms': go('forms'); break;
+      case 'openUsage': if (!stack.length || stack[stack.length - 1].kind !== 'usage') go('usage'); fetchUsage(); break;
       case 'formCat':
         if (formOpen[el.dataset.cat]) delete formOpen[el.dataset.cat]; else formOpen[el.dataset.cat] = 1;
         store('monarch_formopen', JSON.stringify(formOpen)); render(); break;
@@ -1908,8 +1988,13 @@
     var words = ev.target.value.trim().toLowerCase().split(/\s+/);
     sheet.querySelectorAll('.pick-list [data-text]').forEach(function (b) { b.hidden = !words.every(function (w) { return b.dataset.text.indexOf(w) >= 0; }); });
   });
-  $('#refreshBtn').addEventListener('click', function () { load(false); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && D && sheetWrap.hidden) load(true); });
+  $('#refreshBtn').addEventListener('click', function () { load(false); if (stack.length && stack[stack.length - 1].kind === 'usage') fetchUsage(); });
+  $('#usageBtn').addEventListener('click', function () { if (!stack.length || stack[stack.length - 1].kind !== 'usage') go('usage'); fetchUsage(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { usageAway(); return; }
+    if (D && sheetWrap.hidden) load(true);
+  });
+  window.addEventListener('pagehide', usageAway);
 
   var toastTimer;
   function toast(msg, bad) {

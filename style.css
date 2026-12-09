@@ -338,3 +338,48 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .bar-pick .row { padding: 10px 14px; font-weight: 650; cursor: pointer; }
 .bar-pick input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--red); }
 .seg button { flex: 1 1 auto; padding: 9px 6px; font-size: 13.5px; }
+
+/* ---------- PC layout (Mark 12/9): wide screens only, phones unchanged.
+   Red bar across the top with the plant switch in the middle, a menu down the left, and the page using the room. */
+@media (min-width: 1000px) {
+  :root { --side-w: 220px; --top-h: 64px; }
+  .top { height: calc(var(--top-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 24px 0; display: flex; align-items: center; }
+  .top-row { max-width: none; flex: 1; margin: 0; }
+  .logo { height: 30px; }
+  .top-title { font-size: 14px; }
+  .plant-toggle { position: absolute; left: calc(50% + var(--side-w) / 2); transform: translateX(-50%); width: 420px; margin: 0; }
+  .plant-toggle button:not(.on):hover { background: rgba(255,255,255,.12); }
+  .usage-btn:hover, .refresh:hover { background: rgba(255,255,255,.14); }
+
+  .tabs { top: var(--top-h); bottom: 0; right: auto; width: var(--side-w); flex-direction: column; gap: 2px;
+    padding: 16px 12px; border-top: 0; border-right: 1px solid var(--line); overflow-y: auto; }
+  .tabs button { flex: none; height: 46px; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 14px;
+    border-radius: 10px; font-size: 15px; color: var(--ink); }
+  .tabs .ti { width: 24px; height: auto; text-align: center; color: var(--muted); }
+  .tabs button:hover { background: var(--tan-soft); }
+  .tabs button.on { background: var(--red-soft); color: var(--red); }
+  .tabs button.on .ti { color: var(--red); }
+  .tabs .badge { position: static; margin-left: auto; }
+
+  main { max-width: none; margin: 0 0 0 var(--side-w);
+    padding: 22px max(36px, calc((100vw - var(--side-w) - 1140px) / 2)) 48px; }
+  body.no-tabs main { margin-left: 0; padding: 22px max(24px, calc((100vw - 900px) / 2)) 48px; }
+  body.no-tabs .plant-toggle { left: 50%; }
+
+  .toast, .jobbar { bottom: 24px; left: calc(50% + var(--side-w) / 2); }
+  body.has-jobbar .toast { bottom: 80px; }
+  body.no-tabs .toast, body.no-tabs .jobbar { bottom: 24px; left: 50%; }
+  .stock-savebar, body.no-tabs .stock-savebar { bottom: 8px; }
+
+  /* forms open as a window in the middle instead of sliding up from the bottom */
+  .sheet-wrap { align-items: center; padding: 24px; }
+  .sheet-panel { max-width: 680px; max-height: 88vh; border-radius: 16px; }
+  .sheet-grab .grab-bar { visibility: hidden; }
+
+  .row:hover { background: #FBF8F4; }
+  .big-report { max-width: 420px; }
+
+  /* To do: overdue + due soon on the left, problems + later on the right */
+  .todo-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 32px; align-items: start; }
+  .hmap { max-width: 760px; }
+}

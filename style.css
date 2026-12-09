@@ -382,4 +382,24 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
   /* To do: overdue + due soon on the left, problems + later on the right */
   .todo-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 32px; align-items: start; }
   .hmap { max-width: 760px; }
+
+  /* Parts + Inventory (Mark 12/9): section list on the left of the page, the picked section beside it */
+  .split { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 12px; }
+  .sec-nav { position: sticky; top: calc(var(--top-h) + 14px); max-height: calc(100vh - var(--top-h) - 28px); overflow-y: auto;
+    background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; display: flex; flex-direction: column; gap: 1px; }
+  .sec-nav button { display: flex; align-items: center; gap: 8px; border: 0; background: none; text-align: left; padding: 9px 10px;
+    border-radius: 8px; font-size: 14.5px; font-weight: 600; color: var(--ink); min-height: 38px; }
+  .sec-nav button:hover { background: var(--tan-soft); }
+  .sec-nav button.on { background: var(--red); color: #fff; }
+  .sec-nav .sn-name { flex: 1; min-width: 0; }
+  .sec-nav .sn-n { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .sec-nav button.on .sn-n { color: #F5DCC0; }
+  .sn-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .sn-dot.red { background: var(--red); } .sn-dot.amber { background: var(--amber); }
+  .sec-nav button.on .sn-dot { background: #fff; }
+  .sn-done { font-style: normal; color: var(--green); font-weight: 800; }
+  .sec-nav button.on .sn-done { color: #fff; }
+  .split-h { margin-top: 0; }
+  .split-body > .cat-h.cat-top { pointer-events: none; background: none; border: 0; box-shadow: none; padding-left: 2px; font-size: 20px; margin-top: 0; }
+  .split-body > .cat-h.cat-top .tri { display: none; }
 }

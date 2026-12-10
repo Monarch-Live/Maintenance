@@ -12,6 +12,7 @@
   // Without one (e.g. the Reliance tech's phone), the app shows only that hoist and lets them log service.
   var QR = String(qs.get('q') || '').trim().toUpperCase();
   var QRMODE = !!(QR && !TOKEN);
+  var SCANQ = QR, SCANNED = '';   // the sticker code this visit came from, and which hoist it opened (5.0: only a scan checks a hoist off)
   // ?app=inventory = opened from the "Monarch Inventory" home-screen icon: same app, starts on Inventory (Mark 12/9)
   var APPMODE = qs.get('app') === 'inventory';
 
@@ -210,7 +211,7 @@
     if (QR && !QRMODE) { // scanned a sticker with a personal link saved: jump to that hoist
       var hit = d.equipment.find(function (e) { return e.qr === QR; });
       QR = '';
-      if (hit) { plant = hit.plant; tab = 'equipment'; stack = [{ kind: 'equip', id: hit.id }]; }
+      if (hit) { plant = hit.plant; tab = 'equipment'; stack = [{ kind: 'equip', id: hit.id }]; SCANNED = hit.id; }
       else setTimeout(function () { toast('That hoist sticker isn\u2019t on your plant list.', true); }, 300);
     }
     var okTabs = tabsAllowed(); // a tab this person doesn't have: go to the first one they do (Inventory-only people land on Inventory)
@@ -372,7 +373,73 @@
   }
 
   // ---- To do
+  // ---- hoist rounds (5.0): tasks with Scan to complete are checked off hoist by hoist
+  var VISIT_TYPES = ['Semi-annual inspection', 'Annual inspection', 'Repair', 'Other'];
+  function roundOf(taskId) { return (D.rounds || []).find(function (x) { return x.task === taskId; }); }
+  function roundLabel(name) { return String(name || '').replace(/\s*\((all|bay 3) hoists\)/i, '').replace(/,?\s*in-house/i, ''); }
+  function roundCount(rd) { return Object.keys(rd.done).length; }
+  function roundRow(t, showEquip, rd) {
+    var st = taskState(t), n = roundCount(rd), tot = rd.scope.length, pct = tot ? Math.round(n / tot * 100) : 0;
+    var rel = rd.mode === 'reliance';
+    return '<div class="row ' + (st.cls === 'ok' ? '' : st.cls) + '">' +
+      '<button class="main" style="background:none;border:0;padding:0;text-align:left" data-act="rounds" data-id="' + esc(t.id) + '">' +
+      '<div class="title">' + esc(roundLabel(t.task)) + ' <span class="freq">· ' + freqText(t) + '</span></div>' +
+      '<div class="meta"><span class="when ' + st.cls + '">' + st.text + '</span> · ' + n + ' of ' + tot + (rel ? ' logged by Reliance' : ' hoists done') + '</div>' +
+      '<div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="' + tot + '" aria-valuenow="' + n + '"><i style="width:' + pct + '%"></i></div></button>' +
+      '<button class="roundbtn" data-act="rounds" data-id="' + esc(t.id) + '">Hoists<br>›</button></div>';
+  }
+  function roundsSheet(taskId) {
+    var rd = roundOf(taskId); if (!rd) return;
+    var n = roundCount(rd), tot = rd.scope.length, rel = rd.mode === 'reliance';
+    var todo = rd.scope.filter(function (h) { return !rd.done[h.id]; }), done = rd.scope.filter(function (h) { return rd.done[h.id]; });
+    var h = '<h3>' + esc(roundLabel(rd.name)) + '</h3><div class="sub">' + PLANTS[rd.plant] + ' · ' + n + ' of ' + tot + (rel ? ' logged by Reliance' : ' hoists done') +
+      (rd.due ? ' · due ' + pretty(rd.due) : '') + '</div><div class="meter big"><i style="width:' + (tot ? Math.round(n / tot * 100) : 0) + '%"></i></div>';
+    h += rel ? '<div class="sub">Counted from the service records Reliance logs on each hoist\u2019s page.</div>'
+             : '<div class="sub">' + (D.canHand ? 'Scan each hoist\u2019s sticker to check it off. If a sticker is missing, tap \u201cby hand\u201d.' : 'Scan each hoist\u2019s sticker to check it off.') + '</div>';
+    h += '<h2>Still to do <span class="count">' + todo.length + '</span></h2>';
+    h += todo.length ? '<div class="card">' + todo.map(function (x) {
+      return '<div class="row"><div class="main"><div class="title">' + esc(x.num) + '</div><div class="meta">' + esc(x.where) + '</div></div>' +
+        (D.canHand && !rel ? '<button class="btn btn-plain" style="flex:none;width:auto;padding:8px 12px;margin:0" data-act="handTick" data-id="' + esc(x.id) + '" data-task="' + esc(taskId) + '">by hand</button>' : '') + '</div>';
+    }).join('') + '</div>' : '<div class="allgood">\u2713 Every hoist is done</div>';
+    if (done.length) h += '<h2>Done <span class="count">' + done.length + '</span></h2><div class="card">' + done.map(function (x) {
+      var d = rd.done[x.id];
+      return '<div class="row"><div class="main"><div class="title">' + esc(x.num) + ' <span class="meta">' + esc(x.where) + '</span></div><div class="meta">' + esc(d.by) + ' \u00b7 ' + short(d.date) +
+        (d.hand ? ' \u00b7 <b style="color:var(--amber)">by hand, not scanned</b>' : '') + '</div></div></div>';
+    }).join('') + '</div>';
+    openSheet(h, function () { return null; });
+    $('#saveBtn').hidden = true; $('[data-act=cancel]', sheet).textContent = 'Close';
+  }
+  // The tick boxes on a hoist's page. Opens from a sticker scan; an owner or foreman can also tick by hand.
+  function scanPanel(e) {
+    if (!D.rounds || !isHoist(e) || D.user.contractor) return '';
+    var rs = D.rounds.filter(function (x) { return x.mode === 'scan' && x.plant === e.plant && x.scope.some(function (h) { return h.id === e.id; }); });
+    if (!rs.length) return '';
+    var scanned = SCANNED === e.id && !!SCANQ, hand = !scanned && D.canHand;
+    var todo = rs.filter(function (x) { return !x.done[e.id]; }), did = rs.filter(function (x) { return !!x.done[e.id]; });
+    var h = '<div class="scanpanel' + (scanned ? ' scanned' : '') + '" id="scanPanel">';
+    did.forEach(function (x) { var d = x.done[e.id]; h += '<div class="scandone">\u2713 ' + esc(roundLabel(x.name)) + ': ' + esc(d.by) + ', ' + short(d.date) + (d.hand ? ' (by hand)' : '') + '</div>'; });
+    if (todo.length && (scanned || hand)) {
+      h += '<div class="group-h">' + (scanned ? 'Tick what you did' : 'Check off by hand <span class="hint">(no scan)</span>') + '</div>';
+      todo.forEach(function (x) {
+        h += '<label class="chk"><input type="checkbox" data-tick value="' + esc(x.task) + '"' + (/guide|rectifier/i.test(x.name) ? '' : ' checked') + '> ' + esc(roundLabel(x.name)) + '</label>';
+      });
+      h += '<button class="btn btn-green big-done" data-act="scanDone" data-equip="' + esc(e.id) + '">\u2713 Done</button>';
+      if (hand) h += '<div class="sub">Shows in the history as \u201cby hand, not scanned\u201d.</div>';
+    } else if (todo.length) {
+      h += '<div class="assigned-note">To check this hoist off, scan the sticker on it with your phone\u2019s camera.</div>';
+    }
+    return h + '</div>';
+  }
+  function doScan(equipId, ticks, hand) {
+    if (!ticks.length) { toast('Tick what you did first.', true); return; }
+    showBusy('Saving\u2026');
+    var p = { equip: equipId, ticks: ticks };
+    if (hand) p.hand = true; else p.q = SCANQ;
+    api('scanDone', p).then(function (r) { hideBusy(); toast(r.message); }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
+  }
+
   function taskRow(t, showEquip) {
+    var rdo = t.scan && roundOf(t.id); if (rdo) return roundRow(t, showEquip, rdo);
     var st = taskState(t);
     return '<div class="row ' + (st.cls === 'ok' ? '' : st.cls) + (pending['completeTask:' + t.id] ? ' sending' : '') + '">' +
       '<button class="main" style="background:none;border:0;padding:0;text-align:left" data-act="task" data-id="' + esc(t.id) + '">' +
@@ -764,17 +831,20 @@
     var facts = (fm ? [['Category', e.cat], ['Form', e.form], ['Form #', e.num]] : [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial]]).filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
     if (e.notes) h += '<div class="notes clamp" data-act="unclamp">' + linkify(e.notes) + '</div>';
+    h += scanPanel(e);
     h += '<div class="btn-row" style="margin-top:14px"><button class="btn btn-outline" data-act="report" data-equip="' + esc(e.id) + '">⚠ Report problem</button>' +
       '<button class="btn btn-plain" data-act="note" data-equip="' + esc(e.id) + '">+ Note / photo</button></div>';
     h += '<div class="btn-row" style="margin-top:8px"><button class="btn btn-plain" data-act="addTask" data-equip="' + esc(e.id) + '">+ Recurring task</button>' +
       '<button class="btn btn-plain" data-act="addDoc" data-equip="' + esc(e.id) + '">+ Document</button></div>';
-    if (isHoist(e)) h += '<button class="link" data-act="move" data-equip="' + esc(e.id) + '">Hoist moved? Change position ›</button>';
+    var linkRow = []; // Mark 12/10: separate buttons, not two links that run together on one line
+    if (isHoist(e)) linkRow.push('<button class="btn btn-plain" data-act="move" data-equip="' + esc(e.id) + '">Hoist moved? Change position</button>');
     // Mark 11/30: three separate buttons, not links that run together
     if (fm && !formOut(e)) h += '<div class="btn-row" style="margin-top:8px"><button class="btn btn-outline" data-act="formOut" data-equip="' + esc(e.id) + '">⛔ Mark out of service</button></div>';
     if (fm && D.user.owner) h += '<div class="btn-row" style="margin-top:8px"><button class="btn btn-plain" data-act="editForm" data-equip="' + esc(e.id) + '">✎ Edit form</button>' +
       '<button class="btn btn-plain" data-act="copyForm" data-equip="' + esc(e.id) + '">⧉ Duplicate form</button></div>';
     else if (fm) { /* staff: no edit */ }
-    else if (D.user.owner) h += '<button class="link" data-act="editEquip" data-equip="' + esc(e.id) + '">Edit details ›</button>';
+    else if (D.user.owner) linkRow.push('<button class="btn btn-plain" data-act="editEquip" data-equip="' + esc(e.id) + '">Edit details</button>');
+    if (linkRow.length) h += '<div class="btn-row" style="margin-top:8px">' + linkRow.join('') + '</div>';
     if (fm) {
       var sibs = formsHere().filter(function (x) { return x.form === e.form && x.cat === e.cat && x.id !== e.id; }).sort(byNum);
       if (sibs.length) h += '<h2>Other copies <span class="count">' + sibs.length + '</span></h2><div class="chips wrap">' + sibs.map(function (x) {
@@ -822,16 +892,19 @@
   }
   function formService(equip) {
     var who = store('monarch_tech') || '';
-    openSheet('<h3>Log service</h3><div class="sub">' + esc(equipName(equip)) + ' · ' + PLANTS[equipById(equip).plant] + '</div>' +
+    openSheet('<h3>Log service</h3><div class="sub">' + esc(equipName(equip)) + ' \u00b7 ' + PLANTS[equipById(equip).plant] + '</div>' +
       '<div class="field"><label>Your name</label><input type="text" name="by" value="' + esc(who) + '" autocomplete="name"></div>' +
+      '<div class="field"><label>Type of visit</label><select name="visit">' + VISIT_TYPES.map(function (v) { return '<option>' + esc(v) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label>Date</label><input type="date" name="date" value="' + D.today + '" max="' + D.today + '"></div>' +
       '<div class="field"><label>What was done?</label><textarea name="text" placeholder="Example: Annual inspection, adjusted brake, all OK"></textarea></div>' +
       '<div class="field"><label>Parts replaced <span class="hint">(optional)</span></label><input type="text" name="parts" placeholder="Example: pendant, wire rope"></div>' +
+      '<label class="chk"><input type="checkbox" name="care"> Also oiled the cable guides and blew out the rectifier</label>' +
+      '<label class="chk"><input type="checkbox" name="attention"> Needs attention: Monarch should look at this</label>' +
       photoField(), function (v) {
         if (!v.by) throw new Error('Type your name.');
         if (!v.text) throw new Error('Say what was done.');
         store('monarch_tech', v.by);
-        return api('addNote', { equip: equip, by: v.by, date: v.date, text: v.text, parts: v.parts, photo: pendingPhotos[0], photos: pendingPhotos });
+        return api('addNote', { equip: equip, by: v.by, date: v.date, text: v.text, parts: v.parts, visit: v.visit, care: !!v.care, attention: !!v.attention, photo: pendingPhotos[0], photos: pendingPhotos });
       });
   }
 
@@ -2387,6 +2460,9 @@
       case 'unclamp': el.classList.toggle('clamp'); break;
       case 'done': if (pending['completeTask:' + id]) toast('Still sending that one…'); else formDone(id); break;
       case 'task': formTaskInfo(id); break;
+      case 'rounds': roundsSheet(id); break;
+      case 'scanDone': doScan(el.dataset.equip, Array.prototype.map.call(view.querySelectorAll('#scanPanel [data-tick]:checked'), function (c) { return c.value; }), !(SCANNED === el.dataset.equip && SCANQ)); break;
+      case 'handTick': closeSheet(); doScan(el.dataset.id, [el.dataset.task], true); break;
       case 'report': formReport(eq); break;
       case 'addTask': formAddTask(eq); break;
       case 'note': formNote(eq); break;

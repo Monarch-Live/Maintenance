@@ -403,3 +403,17 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
   .split-body > .cat-h.cat-top { pointer-events: none; background: none; border: 0; box-shadow: none; padding-left: 2px; font-size: 20px; margin-top: 0; }
   .split-body > .cat-h.cat-top .tri { display: none; }
 }
+
+/* ---------- hoist rounds (5.0) */
+.meter { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 6px; }
+.meter.big { height: 14px; margin: 10px 0 6px; }
+.meter i { display: block; height: 100%; background: var(--green); border-radius: 99px; transition: width .4s ease; }
+.roundbtn { flex: none; width: 64px; min-height: 52px; border: 0; background: none; color: var(--red); font-weight: 650; font-size: 13px; line-height: 1.25; text-align: center; padding: 0; }
+.scanpanel { margin: 14px 0 0; }
+.scanpanel.scanned { background: var(--card); border: 2px solid var(--green); border-radius: var(--radius); padding: 12px 14px 14px; }
+.scanpanel .scandone { background: var(--green-soft); color: var(--green); border-radius: 10px; padding: 9px 12px; font-weight: 600; margin-bottom: 8px; font-size: 15px; }
+.scanpanel .group-h { margin: 4px 2px 8px; font-weight: 650; }
+.scanpanel .chk, .chk { display: flex; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 0 0 8px; font-size: 16px; }
+.scanpanel .chk input, .chk input { width: 22px; height: 22px; accent-color: var(--green); flex: none; }
+.big-done { width: 100%; font-size: 20px; padding: 18px; margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .meter i { transition: none; } }

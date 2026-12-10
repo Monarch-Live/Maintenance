@@ -374,7 +374,7 @@
 
   // ---- To do
   // ---- hoist rounds (5.0): tasks with Scan to complete are checked off hoist by hoist
-  var VISIT_TYPES = ['Semi-annual inspection', 'Annual inspection', 'Repair', 'Other'];
+  var VISIT_TYPES = ['Semi-annual inspection', 'Repair', 'Other'];
   function roundOf(taskId) { return (D.rounds || []).find(function (x) { return x.task === taskId; }); }
   function roundLabel(name) { return String(name || '').replace(/\s*\((all|bay 3) hoists\)/i, '').replace(/,?\s*in-house/i, ''); }
   function roundCount(rd) { return Object.keys(rd.done).length; }
@@ -896,7 +896,7 @@
       '<div class="field"><label>Your name</label><input type="text" name="by" value="' + esc(who) + '" autocomplete="name"></div>' +
       '<div class="field"><label>Type of visit</label><select name="visit">' + VISIT_TYPES.map(function (v) { return '<option>' + esc(v) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label>Date</label><input type="date" name="date" value="' + D.today + '" max="' + D.today + '"></div>' +
-      '<div class="field"><label>What was done?</label><textarea name="text" placeholder="Example: Annual inspection, adjusted brake, all OK"></textarea></div>' +
+      '<div class="field"><label>What was done?</label><textarea name="text" placeholder="Example: Semi-annual inspection, adjusted brake, all OK"></textarea></div>' +
       '<div class="field"><label>Parts replaced <span class="hint">(optional)</span></label><input type="text" name="parts" placeholder="Example: pendant, wire rope"></div>' +
       '<label class="chk"><input type="checkbox" name="care"> Also oiled the cable guides and blew out the rectifier</label>' +
       '<label class="chk"><input type="checkbox" name="attention"> Needs attention: Monarch should look at this</label>' +

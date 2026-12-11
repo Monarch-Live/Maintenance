@@ -546,14 +546,14 @@
     NBT: (function () {
       var g = '', slots = [], ry = { 4: 140, 3: 172, 2: 204, 1: 236 }, px = { 5: 32, 4: 82, 3: 190, 2: 296, 1: 336 };
       g += box(10, 18, 300, 118) + box(10, 118, 356, 258) + box(10, 258, 140, 312) + box(250, 258, 330, 312) + txt(290, 290, 'Office', 'middle', 10);
-      [[3, 50], [2, 140], [1, 230]].forEach(function (b) { g += vrail(b[1], 20, 118) + txt(b[1] + 4, 32, 'Bridge #' + b[0], 'start', 10); slots.push({ pos: 'BR1-H' + b[0], x: b[1], y: 72 }); });
+      [[3, 50], [2, 140], [1, 230]].forEach(function (b) { g += vrail(b[1], 20, 118) + txt(b[1] + 4, 32, 'Bridge #' + b[0], 'start', 10); slots.push({ pos: 'BR1-H' + b[0], x: b[1], y: 72, num: 21 + b[0] }); });
       [4, 3, 2, 1].forEach(function (r) {
         g += rail(10, 356, ry[r]) + txt(362, ry[r] + 4, 'Rail #' + r);
-        [5, 4, 3, 2, 1].forEach(function (p) { slots.push({ pos: 'R' + r + '-P' + p, x: px[p], y: ry[r] }); });
+        [5, 4, 3, 2, 1].forEach(function (p) { slots.push({ pos: 'R' + r + '-P' + p, x: px[p], y: ry[r], num: (r - 1) * 5 + p }); });
       });
       [5, 4, 3, 2, 1].forEach(function (p) { g += txt(px[p], 254, 'Pos ' + p, 'middle', 9); });
       g += rail(10, 140, 285) + txt(86, 307, 'Rail #5 (Cage Room)', 'middle', 9);
-      slots.push({ pos: 'R5-P1', x: 96, y: 285 });
+      slots.push({ pos: 'R5-P1', x: 96, y: 285, num: 21 });
       return { w: 410, h: 320, g: g, slots: slots };
     })(),
     ST: (function () {
@@ -583,7 +583,11 @@
     var g = m.g;
     m.slots.forEach(function (s) {
       var list = at[s.pos] || [];
-      if (!list.length) { g += '<rect x="' + (s.x - 17) + '" y="' + (s.y - 10) + '" width="34" height="20" rx="4" fill="#fff" stroke="#B9B2A8" stroke-dasharray="3 2"/>'; return; }
+      if (!list.length) { // empty spot; Newberrytown spots keep their number (Mark 12/11), shown in grey
+        g += '<rect x="' + (s.x - 17) + '" y="' + (s.y - 10) + '" width="34" height="20" rx="4" fill="#fff" stroke="#B9B2A8" stroke-dasharray="3 2"/>' +
+          (s.num ? '<text x="' + s.x + '" y="' + (s.y + 4) + '" font-size="10" font-weight="700" fill="#B9B2A8" text-anchor="middle">H-' + s.num + '</text>' : '');
+        return;
+      }
       list.forEach(function (e, i) {
         var x = s.x + i * 8, y = s.y + i * 8;
         g += '<g class="hmap-h" data-act="openEquip" data-id="' + esc(e.id) + '"><title>' + esc(label(e)) + '</title>' +
@@ -791,8 +795,9 @@
     var cfg = wearCfg(id), e = equipById(id); if (!cfg || !e) return;
     var single = cfg.spots.filter(function (sp) { return !sp.count; }), counted = cfg.spots.filter(function (sp) { return sp.count; });
     openSheet('<h3>Log paddle change</h3><div class="sub">' + esc(label(e)) + ' · ' + PLANTS[e.plant] + '</div>' +
-      (cfg.img ? '<button type="button" class="wear-img" data-act="viewPhoto" data-gallery="' + esc(cfg.img) + '" data-i="0"><img src="' + esc(cfg.img) +
-        '" alt="Paddle positions"><span class="draw-zoom">Tap to zoom: numbers are the positions</span></button>' : '') +
+      (cfg.img ? '<button type="button" class="wear-img" data-act="viewPhoto" data-gallery="' + esc(cfg.img + (cfg.detail ? ' ' + cfg.detail : '')) + '" data-i="0"><img src="' + esc(cfg.img) +
+        '" alt="Paddle positions"><span class="draw-zoom">Tap to zoom: numbers are the positions</span></button>' +
+        (cfg.detail ? '<button type="button" class="link wear-detail" data-act="viewPhoto" data-gallery="' + esc(cfg.img + ' ' + cfg.detail) + '" data-i="1">Show the detail drawings (side views) ›</button>' : '') : '') +
       '<div class="field"><label>Which ones were changed? <button type="button" class="link" style="padding:0 4px" data-act="wearAll">All</button></label><div class="wear-pick">' +
       single.map(function (sp) {
         return '<label class="wchip"><input type="checkbox" data-pos="' + esc(sp.pos) + '"><b>' + esc(sp.pos) + '</b><span>' + esc(sp.name) + '</span></label>';
@@ -828,7 +833,7 @@
       '<button class="btn btn-green" data-act="formIn" data-equip="' + esc(e.id) + '">✓ Back in service</button></div>';
     if (fm && e.needsLabel) h += '<div class="assigned-note">No label on this form yet. Mark it <b>' + esc(e.num) + '</b> so everyone can find it' +
       (D.user.owner ? ', then tap Edit form and check “marked on the form”.' : '.') + '</div>';
-    var facts = (fm ? [['Category', e.cat], ['Form', e.form], ['Form #', e.num]] : [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial]]).filter(function (f) { return f[1]; });
+    var facts = (fm ? [['Category', e.cat], ['Form', e.form], ['Form #', e.num]] : [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial], ['Purchased', boughtText(e.bought)]]).filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
     if (e.notes) h += '<div class="notes clamp" data-act="unclamp">' + linkify(e.notes) + '</div>';
     h += scanPanel(e);
@@ -876,7 +881,7 @@
   // What Reliance sees on a hoist: details, a big "Log service" button, documents and history. Nothing they can change.
   function contractorEquip(e) {
     var h = '';
-    var facts = [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial]].filter(function (f) { return f[1]; });
+    var facts = [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial], ['Purchased', boughtText(e.bought)]].filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
     h += '<button class="btn btn-red btn-block big-report" style="margin-top:14px" data-act="service" data-equip="' + esc(e.id) + '">+ Log service on this hoist</button>';
     var docs = D.docs.filter(function (d) { return d.equip === e.id; });
@@ -898,7 +903,7 @@
       '<div class="field"><label>Date</label><input type="date" name="date" value="' + D.today + '" max="' + D.today + '"></div>' +
       '<div class="field"><label>What was done?</label><textarea name="text" placeholder="Example: Semi-annual inspection, adjusted brake, all OK"></textarea></div>' +
       '<div class="field"><label>Parts replaced <span class="hint">(optional)</span></label><input type="text" name="parts" placeholder="Example: pendant, wire rope"></div>' +
-      '<label class="chk"><input type="checkbox" name="care"> Also oiled the cable guides and blew out the rectifier</label>' +
+      '<label class="chk"><input type="checkbox" name="care"> Also oiled the cable guides and blew out the rectifier <span class="hint">(a semi-annual inspection already includes this)</span></label>' +
       '<label class="chk"><input type="checkbox" name="attention"> Needs attention: Monarch should look at this</label>' +
       photoField(), function (v) {
         if (!v.by) throw new Error('Type your name.');
@@ -1505,6 +1510,40 @@
     sheetPanel.addEventListener('touchcancel', function () { if (mode === 'drag') snapSheetBack(); mode = ''; });
   })();
 
+  // Swipe back (Mark 12/10): a finger pulled from the left edge to the right goes back one screen, same as the ‹ Back button.
+  // Only starts within 30px of the left edge, only when the page has a Back button and no pop-up or photo viewer is open.
+  (function () {
+    var x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = '';
+    function canBack() { return sheetWrap.hidden && !viewer && !!view.querySelector('.back[data-act="back"]'); }
+    document.addEventListener('touchstart', function (ev) {
+      mode = 'no';
+      if (ev.touches.length !== 1 || ev.touches[0].clientX > 30 || !canBack()) return;
+      x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; t0 = Date.now(); dx = 0; mode = '';
+    }, { passive: true });
+    document.addEventListener('touchmove', function (ev) {
+      if (mode === 'no') return;
+      var mx = ev.touches[0].clientX - x0, my = ev.touches[0].clientY - y0;
+      if (mode === '') {
+        if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
+        if (mx <= 0 || Math.abs(my) > mx) { mode = 'no'; return; }
+        mode = 'drag'; view.style.transition = 'none';
+      }
+      dx = Math.max(0, mx);
+      ev.preventDefault();
+      view.style.transform = 'translateX(' + dx + 'px)'; view.style.opacity = String(Math.max(0.4, 1 - dx / 600));
+    }, { passive: false });
+    function reset() { view.style.transition = 'transform .18s ease, opacity .18s ease'; view.style.transform = ''; view.style.opacity = ''; }
+    function end() {
+      if (mode !== 'drag') { mode = ''; return; }
+      mode = '';
+      var fast = dx > 50 && dx / Math.max(1, Date.now() - t0) > 0.5;
+      reset();
+      if ((dx > Math.min(110, window.innerWidth * 0.3) || fast) && canBack()) { stack.pop(); render(); window.scrollTo(0, 0); }
+    }
+    document.addEventListener('touchend', end);
+    document.addEventListener('touchcancel', function () { if (mode === 'drag') reset(); mode = ''; });
+  })();
+
   function renderPrevs() {
     var box = $('#photoPrevs'); if (!box) return;
     box.innerHTML = pendingPhotos.map(function (d, i) {
@@ -1820,8 +1859,21 @@
       });
   }
 
+  // Purchased (5.1, Mark 12/11: track how old each hoist is): "2026-10-20", "2026-10" or "2005" -> "Oct 2026 (2 months old)"
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function boughtText(b) {
+    var m = String(b || '').match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/);
+    if (!m) return b || '';
+    var t = D.today.split('-'), y = +m[1], mo = m[2] ? +m[2] : 0;
+    var shown = m[3] ? full(b) : mo ? MONTHS[mo - 1] + ' ' + y : String(y);
+    var months = mo ? (+t[0] - y) * 12 + (+t[1] - mo) : (+t[0] - y) * 12;
+    var age = months < 1 ? 'new' : months < 24 ? months + ' month' + (months === 1 ? '' : 's') + ' old' : (mo ? '' : 'about ') + Math.floor(months / 12) + ' years old';
+    return shown + ' (' + age + ')';
+  }
+  function boughtInput(b) { var m = String(b || '').match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/); return !m ? (b || '') : m[3] ? full(b) : m[2] ? (+m[2]) + '/' + m[1] : m[1]; }
+
   function formEquip(id) {
-    var e = id ? equipById(id) : { name: '', type: '', location: '', model: '', serial: '', notes: '' };
+    var e = id ? equipById(id) : { name: '', type: '', location: '', model: '', serial: '', notes: '', bought: '' };
     var types = EQUIP_TYPES;
     openSheet('<h3>' + (id ? 'Edit ' + esc(e.name) : 'Add equipment at ' + PLANTS[plant]) + '</h3>' +
       '<div class="field"><label>Name</label><input type="text" name="name" value="' + esc(e.name) + '"></div>' +
@@ -1830,6 +1882,7 @@
       '<div class="field"><label>Location</label><input type="text" name="location" value="' + esc(e.location) + '"></div>' +
       '<div class="field"><label>Make / model</label><input type="text" name="model" value="' + esc(e.model) + '"></div>' +
       '<div class="field"><label>Serial #</label><input type="text" name="serial" value="' + esc(e.serial) + '"></div>' +
+      '<div class="field"><label>Purchased <span class="hint">(like 10/2026, 10/20/2026, or just the year: 2005)</span></label><input type="text" name="bought" value="' + esc(boughtInput(e.bought)) + '"></div>' +
       '<div class="field"><label>Notes</label><textarea name="notes">' + esc(e.notes) + '</textarea></div>', function (v) {
         if (!v.name) throw new Error('Name the equipment.');
         return id ? api('editEquipment', Object.assign({ id: id }, v)) : api('addEquipment', Object.assign({ plant: plant }, v)).then(function (r) {

@@ -79,7 +79,8 @@ window.DRAWINGS_FILES = {
 window.WEAR = {
   'NBT-MIXER': {
     hoursPerWeek: 28, // about 5 h a day Monday to Friday + 3 h Saturday
-    img: 'drawings/teka-paddles-scrapers.png',
+    img: 'drawings/teka-paddles-top.png', // upright top view of the pan (Mark 12/10: the full drawing was tiny and sideways)
+    detail: 'drawings/teka-paddles-scrapers-upright.png', // whole drawing with the side views, one tap away
     spots: [
       { pos: '1', name: 'Outer scraper', part: '0600806' },
       { pos: '2', name: 'Inner scraper', part: '0615664' },

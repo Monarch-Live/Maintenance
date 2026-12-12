@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send the count | Monarch Live</title>
+<meta name="theme-color" content="#C8102E">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<script src="config.js"></script>
+<!-- Count missing (Mark 12/12): the PM's "Send the count" button in the email opens this page.
+     The link's own key (k) opens that one request; no personal link needed. -->
+<style>
+  :root { --red: #C8102E; --ink: #1F1A17; --muted: #6B625A; --line: #E4DED6; --green: #2E7D32; --green-soft: #E6F2E7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #F6F3EF; color: var(--ink); font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  header { background: var(--red); padding: 14px 18px; }
+  header img { height: 26px; display: block; }
+  main { max-width: 520px; margin: 0 auto; padding: 18px 16px 40px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 12px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin: 12px 0; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .card img { width: 100%; border-radius: 10px; display: block; margin-top: 8px; }
+  label { display: block; font-weight: 700; margin: 14px 0 6px; }
+  input { width: 100%; font: inherit; padding: 12px; border: 1.5px solid var(--line); border-radius: 10px; }
+  input:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px #FCE8EB; }
+  #count { font-size: 28px; font-weight: 800; text-align: center; }
+  button { width: 100%; margin-top: 18px; padding: 15px; font: inherit; font-weight: 800; color: #fff; background: var(--red); border: 0; border-radius: 12px; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  .err { color: var(--red); font-weight: 700; margin-top: 10px; }
+  .done { background: var(--green-soft); color: var(--green); border-radius: 12px; padding: 18px; font-weight: 700; text-align: center; font-size: 19px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><img src="icons/logo-white.png" alt="Monarch"></header>
+<main id="main"><p class="sub">Loading…</p></main>
+<script>
+(function () {
+  var qs = new URLSearchParams(location.search), c = qs.get('c') || '', k = qs.get('k') || '';
+  var API = window.MONARCH_API || '';
+  if (qs.get('api') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) API = qs.get('api'); // local testing only
+  var main = document.getElementById('main');
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (x) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]; }); }
+  function thumb(link) { var m = String(link || '').match(/\/d\/([^/]+)/) || String(link || '').match(/[?&]id=([^&]+)/); return m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w1200' : ''; }
+  function fail(msg) { main.innerHTML = '<h1>Send the count</h1><p class="err">' + esc(msg) + '</p>'; }
+  if (!c || !k || !API) return fail('This link is missing part of its address. Open it again from the email.');
+  fetch(API + (API.indexOf('?') < 0 ? '?' : '&') + 'action=countInfo&c=' + encodeURIComponent(c) + '&k=' + encodeURIComponent(k), { redirect: 'follow' })
+    .then(function (r) { return r.json(); })
+    .then(function (res) {
+      if (!res.ok) return fail(res.error || 'Something went wrong.');
+      var x = res.c, photos = String(x.photo || '').split(/\s+/).map(thumb).filter(String);
+      main.innerHTML = '<h1>Count missing on a sticker</h1>' +
+        '<p class="sub">' + esc(x.askedBy) + ' · ' + esc(x.plant) + ' · ' + esc(x.asked) + '</p>' +
+        '<div class="card">' + (x.note ? '<div><b>Note:</b> ' + esc(x.note) + '</div>' : '<div>' + esc(x.askedBy) + ' found a stage sticker with no count on it.</div>') +
+        photos.map(function (p) { return '<a href="' + esc(p.replace('sz=w1200', 'sz=w2400')) + '" target="_blank" rel="noopener"><img src="' + esc(p) + '" alt="Photo of the sticker"></a>'; }).join('') + '</div>' +
+        (x.status === 'Answered' ? '<div class="done">You already sent: ' + esc(x.count) + '</div><p class="sub" style="margin-top:10px">Need to change it? Send the right count below.</p>' : '') +
+        '<form id="f" novalidate><p class="sub">Add the count to the job, then send it to ' + esc(x.askedBy) + ':</p>' +
+        '<label for="count">How many in the job?</label><input id="count" inputmode="numeric" autocomplete="off" placeholder="24">' +
+        '<label for="note">Note <span style="font-weight:400;color:#6B625A">(optional)</span></label><input id="note" autocomplete="off" placeholder="Example: 18 now, 6 more Friday">' +
+        '<button type="submit" id="send">Send the count</button><div class="err" id="err" hidden></div></form>';
+      document.getElementById('f').onsubmit = function (ev) {
+        ev.preventDefault();
+        var count = document.getElementById('count').value.trim(), note = document.getElementById('note').value.trim(), err = document.getElementById('err'), btn = document.getElementById('send');
+        err.hidden = true;
+        if (!/\d/.test(count)) { err.textContent = 'Type the count (a number).'; err.hidden = false; return; }
+        btn.disabled = true; btn.textContent = 'Sending…';
+        fetch(API, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                     body: JSON.stringify({ action: 'countAnswer', c: c, k: k, count: count, note: note }) })
+          .then(function (r) { return r.json(); })
+          .then(function (r2) {
+            if (!r2.ok) throw new Error(r2.error || 'Something went wrong.');
+            main.innerHTML = '<h1>Thanks!</h1><div class="done">✓ ' + esc(r2.message) + '</div>';
+          })
+          .catch(function (e) { btn.disabled = false; btn.textContent = 'Send the count'; err.textContent = /fetch|Network|Load failed/i.test(e.message) ? 'No connection. Try again.' : e.message; err.hidden = false; });
+      };
+    })
+    .catch(function () { fail('Could not reach Monarch Live. Check your connection and open the link again.'); });
+})();
+</script>
+</body>
+</html>

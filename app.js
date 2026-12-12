@@ -377,6 +377,8 @@
   var VISIT_TYPES = ['Semi-annual inspection', 'Repair', 'Other'];
   function roundOf(taskId) { return (D.rounds || []).find(function (x) { return x.task === taskId; }); }
   function roundLabel(name) { return String(name || '').replace(/\s*\((all|bay 3) hoists\)/i, '').replace(/,?\s*in-house/i, ''); }
+  // Ticking a hoist off by hand (no scan) is for the owners only, as a backup for a torn sticker (Mark 12/11).
+  function canHand() { return !!(D.canHand && D.user && D.user.owner); }
   function roundCount(rd) { return Object.keys(rd.done).length; }
   function roundRow(t, showEquip, rd) {
     var st = taskState(t), n = roundCount(rd), tot = rd.scope.length, pct = tot ? Math.round(n / tot * 100) : 0;
@@ -395,11 +397,11 @@
     var h = '<h3>' + esc(roundLabel(rd.name)) + '</h3><div class="sub">' + PLANTS[rd.plant] + ' · ' + n + ' of ' + tot + (rel ? ' logged by Reliance' : ' hoists done') +
       (rd.due ? ' · due ' + pretty(rd.due) : '') + '</div><div class="meter big"><i style="width:' + (tot ? Math.round(n / tot * 100) : 0) + '%"></i></div>';
     h += rel ? '<div class="sub">Counted from the service records Reliance logs on each hoist\u2019s page.</div>'
-             : '<div class="sub">' + (D.canHand ? 'Scan each hoist\u2019s sticker to check it off. If a sticker is missing, tap \u201cby hand\u201d.' : 'Scan each hoist\u2019s sticker to check it off.') + '</div>';
+             : '<div class="sub">' + (canHand() ? 'Scan each hoist\u2019s sticker to check it off. If a sticker is missing, tap \u201cby hand\u201d.' : 'Scan each hoist\u2019s sticker to check it off.') + '</div>';
     h += '<h2>Still to do <span class="count">' + todo.length + '</span></h2>';
     h += todo.length ? '<div class="card">' + todo.map(function (x) {
       return '<div class="row"><div class="main"><div class="title">' + esc(x.num) + '</div><div class="meta">' + esc(x.where) + '</div></div>' +
-        (D.canHand && !rel ? '<button class="btn btn-plain" style="flex:none;width:auto;padding:8px 12px;margin:0" data-act="handTick" data-id="' + esc(x.id) + '" data-task="' + esc(taskId) + '">by hand</button>' : '') + '</div>';
+        (canHand() && !rel ? '<button class="btn btn-plain" style="flex:none;width:auto;padding:8px 12px;margin:0" data-act="handTick" data-id="' + esc(x.id) + '" data-task="' + esc(taskId) + '">by hand</button>' : '') + '</div>';
     }).join('') + '</div>' : '<div class="allgood">\u2713 Every hoist is done</div>';
     if (done.length) h += '<h2>Done <span class="count">' + done.length + '</span></h2><div class="card">' + done.map(function (x) {
       var d = rd.done[x.id];
@@ -414,7 +416,7 @@
     if (!D.rounds || !isHoist(e) || D.user.contractor) return '';
     var rs = D.rounds.filter(function (x) { return x.mode === 'scan' && x.plant === e.plant && x.scope.some(function (h) { return h.id === e.id; }); });
     if (!rs.length) return '';
-    var scanned = SCANNED === e.id && !!SCANQ, hand = !scanned && D.canHand;
+    var scanned = SCANNED === e.id && !!SCANQ, hand = !scanned && canHand();
     var todo = rs.filter(function (x) { return !x.done[e.id]; }), did = rs.filter(function (x) { return !!x.done[e.id]; });
     var h = '<div class="scanpanel' + (scanned ? ' scanned' : '') + '" id="scanPanel">';
     did.forEach(function (x) { var d = x.done[e.id]; h += '<div class="scandone">\u2713 ' + esc(roundLabel(x.name)) + ': ' + esc(d.by) + ', ' + short(d.date) + (d.hand ? ' (by hand)' : '') + '</div>'; });

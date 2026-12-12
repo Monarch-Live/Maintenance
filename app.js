@@ -797,7 +797,7 @@
     openSheet('<h3>Log paddle change</h3><div class="sub">' + esc(label(e)) + ' · ' + PLANTS[e.plant] + '</div>' +
       (cfg.img ? '<button type="button" class="wear-img" data-act="viewPhoto" data-gallery="' + esc(cfg.img + (cfg.detail ? ' ' + cfg.detail : '')) + '" data-i="0"><img src="' + esc(cfg.img) +
         '" alt="Paddle positions"><span class="draw-zoom">Tap to zoom: numbers are the positions</span></button>' +
-        (cfg.detail ? '<button type="button" class="link wear-detail" data-act="viewPhoto" data-gallery="' + esc(cfg.img + ' ' + cfg.detail) + '" data-i="1">Show the detail drawings (side views) ›</button>' : '') : '') +
+        (cfg.detail ? '<button type="button" class="link wear-detail" data-act="viewPhoto" data-gallery="' + esc(cfg.img + ' ' + cfg.detail) + '" data-i="1">Show the maker&#39;s full drawings ›</button>' : '') : '') +
       '<div class="field"><label>Which ones were changed? <button type="button" class="link" style="padding:0 4px" data-act="wearAll">All</button></label><div class="wear-pick">' +
       single.map(function (sp) {
         return '<label class="wchip"><input type="checkbox" data-pos="' + esc(sp.pos) + '"><b>' + esc(sp.pos) + '</b><span>' + esc(sp.name) + '</span></label>';

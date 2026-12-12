@@ -79,7 +79,7 @@ window.DRAWINGS_FILES = {
 window.WEAR = {
   'NBT-MIXER': {
     hoursPerWeek: 28, // about 5 h a day Monday to Friday + 3 h Saturday
-    img: 'drawings/teka-paddle-spots.png', // clean top view, only the spot numbers (Mark 12/11: too many other numbers)
+    img: 'drawings/teka-paddles-numbers.png', // Teka's top view with the extra numbers whited out (Mark 12/11: keep the real drawing)
     detail: 'drawings/teka-paddles-top.png drawings/teka-paddles-scrapers-upright.png', // Teka's drawings with part numbers, one tap away
     spots: [
       { pos: '1', name: 'Outer scraper', part: '0600806' },

@@ -225,7 +225,7 @@
 
   function load(quiet) {
     var btn = $('#refreshBtn'); btn.classList.add('spin');
-    return api('load').then(function () { D.offline = false; render(); setTimeout(maybeAskPhone, 450); setTimeout(usagePing, 1500); if (!resent) { resent = true; if (!QRMODE) resendOutbox(); } })
+    return api('load').then(function () { D.offline = false; render(); setTimeout(nextPrompt, 450); setTimeout(usagePing, 1500); if (!resent) { resent = true; if (!QRMODE) resendOutbox(); } })
       .catch(function (e) {
         if (e.code === 'BADTOKEN' && QRMODE) return showMessage('Sticker not recognized', 'This hoist sticker isn\u2019t on Monarch\u2019s list any more. Please let Monarch know, or use the hoist link Monarch gave you.');
         if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return askForLink('Link not recognized', 'This app tried the code <b>' + esc(TOKEN) + '</b>, which isn\u2019t on the list.'); }
@@ -312,11 +312,12 @@
     $('#moreBtn').hidden = !moreTabs.length;
     $('#moreBtn').classList.toggle('on', moreTabs.indexOf(tab) >= 0);
     $('#badgeMore').textContent = moreTabs.reduce(function (n, t) { return n + (bdg[t] || 0); }, 0) || '';
-    $('#topTitle').textContent = !stack.length && tab === 'deliveries' ? 'Deliveries' : !stack.length && tab === 'stock' ? 'Inventory' :
-      sec.maint ? 'Maintenance' : sec.del ? 'Deliveries' : 'Inventory';
+    $('#topTitle').textContent = !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' :
+      sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : 'Inventory';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
     $('#usageBtn').hidden = !(D.user.owner && D.usage) || QRMODE;
+    $('#howtoBtn').hidden = !D.v53 || !!D.user.contractor || QRMODE;
     usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', usage: 'usage' }[top.kind] : tab);
     $('#tabs').hidden = !!D.user.contractor || shown < 2;
     document.body.classList.toggle('no-tabs', !!D.user.contractor || shown < 2);
@@ -422,12 +423,16 @@
     var h = '<div class="scanpanel' + (scanned ? ' scanned' : '') + '" id="scanPanel">';
     did.forEach(function (x) { var d = x.done[e.id]; h += '<div class="scandone">\u2713 ' + esc(roundLabel(x.name)) + ': ' + esc(d.by) + ', ' + short(d.date) + (d.hand ? ' (by hand)' : '') + '</div>'; });
     if (todo.length && (scanned || hand || cant)) {
-      h += '<div class="group-h">' + (scanned ? 'Tick what you did' : cant ? 'Can\u2019t read the QR code' : 'Check off by hand <span class="hint">(no scan)</span>') + '</div>';
+      // Only one check due on this hoist (Mark 12/11): no tick box, just one button that says what it checks off
+      var one = todo.length === 1, oneName = one ? roundLabel(todo[0].name) : '';
+      if (!(scanned && one)) h += '<div class="group-h">' + (scanned ? 'Tick what you did' : cant ? 'Can\u2019t read the QR code' : 'Check off by hand <span class="hint">(no scan)</span>') + '</div>';
       todo.forEach(function (x) {
-        h += '<label class="chk"><input type="checkbox" data-tick value="' + esc(x.task) + '"' + (/guide|rectifier/i.test(x.name) ? '' : ' checked') + '> ' + esc(roundLabel(x.name)) + '</label>';
+        if (one) h += '<input type="hidden" data-tick value="' + esc(x.task) + '">';
+        else h += '<label class="chk"><input type="checkbox" data-tick value="' + esc(x.task) + '"' + (/guide|rectifier/i.test(x.name) ? '' : ' checked') + '> ' + esc(roundLabel(x.name)) + '</label>';
       });
       if (cant) h += '<div class="field" style="margin:10px 0"><textarea id="cantNote" style="min-height:64px" placeholder="What\u2019s wrong with the sticker? (torn, faded, missing\u2026)"></textarea></div>';
-      h += '<button class="btn btn-green big-done" data-act="scanDone" data-equip="' + esc(e.id) + '">\u2713 Done</button>';
+      h += '<button class="btn btn-green big-done" data-act="scanDone" data-equip="' + esc(e.id) + '">\u2713 ' +
+        (one ? 'Done: ' + esc(oneName.charAt(0).toLowerCase() + oneName.slice(1)) : 'Done') + '</button>';
       if (cant) h += '<div class="sub">Mark gets an email so he can print a new sticker.</div>';
       if (hand) h += '<div class="sub">Shows in the history as \u201cby hand, not scanned\u201d.</div>';
     } else if (todo.length) {
@@ -473,6 +478,8 @@
     if (mineCount) h += '<div class="chips mine-chips"><button class="chip' + (useMine ? '' : ' on') + '" data-act="mine" data-id="0">Everything</button>' +
       '<button class="chip' + (useMine ? ' on' : '') + '" data-act="mine" data-id="1">Mine <span>' + mineCount + '</span></button></div>';
     h += '<div class="todo-cols"><div class="todo-col">'; // two columns side by side on a PC, one after the other on a phone
+    var fix = formsToFix();
+    if (fix.length) h += '<h2 class="red">Forms to fix <span class="count">' + fix.length + '</span></h2><div class="card">' + fix.map(function (e) { return formRow(e, true); }).join('') + '</div>';
     if (over.length) h += '<h2 class="red">Overdue <span class="count">' + over.length + '</span></h2>' + taskCard(over);
     if (soon.length) h += '<h2 class="amber">Due soon <span class="count">' + soon.length + '</span></h2>' + taskCard(soon);
     if (!over.length && !soon.length) h += '<div class="allgood">✓ Nothing ' + (useMine ? 'of yours due ' + untilText(later) : 'due soon') + '</div>';
@@ -541,7 +548,7 @@
       });
       h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + (g === 'Forms' && D.forms ? formsCardRow() : '') + list.map(equipRow).join('') + '</div>';
     });
-    if (D.user.owner) h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addEquip">+ Add equipment</button></div>';
+    if (D.user.owner || D.user.canAddEquip) h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addEquip">+ Add equipment</button></div>';
     return h;
   }
 
@@ -646,6 +653,12 @@
       '<div class="title">' + esc(full ? label(e) : e.num) + '</div>' + (meta.length ? '<div class="meta">' + meta.join(' · ') + '</div>' : '') + '</span><span class="chev">›</span></button>';
   }
   function byNum(a, b) { return String(a.num).localeCompare(String(b.num), undefined, { numeric: true }); }
+  // 5.3 (Mark 12/11): forms reported broken or out of service land on the To do list of the Settings "Form repairs" person (Doug)
+  function isFormFixer() { return !!(D && D.formRepair && sameName(D.formRepair, D.user.name)); }
+  function formsToFix() {
+    if (!isFormFixer()) return [];
+    return formsHere().filter(function (e) { return equipStatus(e.id) === 'red'; }).sort(function (a, b) { return formOut(b) - formOut(a) || byNum(a, b); });
+  }
   function formsPage() {
     var all = formsHere();
     var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Forms · ' + PLANTS[plant] + '</h1>' +
@@ -943,6 +956,160 @@
         return api('savePhone', { phone: v.phone, consent: true });
       }, { wait: true });
     var cancel = sheet.querySelector('[data-act=cancel]'); if (cancel) cancel.textContent = 'Not now';
+  }
+
+  // ---- 5.3 first-open prompts, one at a time: pop-ups waiting for this person, then the how-to video, then the phone number
+  var noticeShown = {}, videoAsked = false, vidOpen = false;
+  function nextPrompt() {
+    if (document.getElementById('splash')) { setTimeout(nextPrompt, 300); return; } // after the loading screen
+    if (QRMODE || !D || !D.user || D.user.contractor || D.offline || !sheetWrap.hidden || vidOpen || viewer) return;
+    var fresh = (D.notices || []).filter(function (n) { return !noticeShown[n.id]; });
+    if (fresh.length) { showNotices(fresh); return; }
+    var vk = D.user.video;
+    if (!videoAsked && D.v53 && (vk === 'full' || vk === 'short') && !D.user.videoSeen && store('monarch_vid_' + TOKEN) !== '1') { videoAsked = true; showVideo(vk, true); return; }
+    maybeAskPhone();
+  }
+  // "What you requested showed up" / "Count is in" (Mark 12/11, 12/12): shown once, the next time the app opens
+  function showNotices(list) {
+    list.forEach(function (n) { noticeShown[n.id] = 1; });
+    var h = '<h3>' + (list.length === 1 ? esc(list[0].title) : 'While you were away') + '</h3>' + list.map(function (n) {
+      var links = photoLinks(n.photo);
+      return '<div class="notice-pop' + (n.kind === 'Count' ? ' count' : '') + '">' + (list.length > 1 ? '<div class="np-title">' + esc(n.title) + '</div>' : '') +
+        '<div class="np-msg">' + esc(n.msg) + '</div>' + (links.length ? photoThumbs(links) : '') + '</div>';
+    }).join('');
+    openSheet(h, function () { return null; });
+    $('#saveBtn').textContent = 'OK, got it'; sheet.querySelector('[data-act=cancel]').hidden = true;
+    afterSheet = function () { nextPrompt(); };
+    api('noticeSeen', { ids: list.map(function (n) { return n.id; }) }).catch(function () { /* shown; fine */ });
+  }
+  // How-to video (Mark 12/12): Users "How-to video" Full (managers) / Short (forklift drivers, office) / None plays on the first open;
+  // the ▶ button at the top plays it again any time. Owners can pick either one.
+  var VIDEOS = { full: { src: 'video/how-to-full.mp4', poster: 'video/how-to-full.jpg', len: 'about 4½ minutes', name: 'Full how-to' },
+                 short: { src: 'video/how-to-short.mp4', poster: 'video/how-to-short.jpg', len: 'about 2 minutes', name: 'Quick start' } };
+  function myVideo() { var k = D && D.user.video; return k === 'full' || k === 'short' ? k : (D && D.sections && D.sections.maint !== false ? 'full' : 'short'); }
+  function showVideo(kind, first) {
+    if (vidOpen) return;
+    kind = kind || myVideo();
+    var v = VIDEOS[kind]; if (!v) return;
+    vidOpen = true;
+    var wrap = document.createElement('div'); wrap.className = 'vid-wrap'; wrap.id = 'vidWrap';
+    var pick = !first && D.user.owner ? '<div class="seg vid-pick">' + ['full', 'short'].map(function (k) {
+      return '<button type="button" data-vk="' + k + '" class="' + (k === kind ? 'on' : '') + '">' + VIDEOS[k].name + '</button>'; }).join('') + '</div>' : '';
+    wrap.innerHTML = '<div class="vid-box" role="dialog" aria-modal="true" aria-label="How-to video">' +
+      '<div class="vid-h"><b>' + (first ? 'Welcome to Monarch Live' : 'How to use Monarch Live') + '</b><button type="button" class="vid-x" aria-label="Close">&times;</button></div>' +
+      (first ? '<div class="vid-sub">Watch this video (' + v.len + ') to get the most out of the app. You can play it again any time with the ▶ button at the top.</div>' : pick) +
+      '<video id="vid" controls playsinline preload="metadata" poster="' + v.poster + '"><source src="' + v.src + '" type="video/mp4"></video>' +
+      '<button type="button" class="btn btn-plain btn-block vid-close">' + (first ? 'Not now' : 'Close') + '</button></div>';
+    document.body.appendChild(wrap);
+    var vid = $('#vid', wrap), played = false;
+    vid.addEventListener('playing', function () { $('.vid-close', wrap).textContent = 'Close'; });
+    vid.addEventListener('timeupdate', function () { if (vid.currentTime > 5) played = true; }); // watched a bit: counts as seen
+    if (first) { var pr = vid.play(); if (pr && pr.catch) pr.catch(function () { /* phones want a tap first: the play button is right there */ }); }
+    var close = function () {
+      try { vid.pause(); } catch (e) { /* fine */ }
+      wrap.remove(); vidOpen = false;
+      if (first && played) { // watched (or started): don't show it on its own again
+        store('monarch_vid_' + TOKEN, '1'); D.user.videoSeen = true;
+        api('videoSeen', {}).catch(function () { /* fine */ });
+      }
+      if (first) setTimeout(nextPrompt, 350);
+    };
+    $('.vid-x', wrap).onclick = close; $('.vid-close', wrap).onclick = close;
+    wrap.addEventListener('click', function (ev) {
+      if (ev.target === wrap) close();
+      var b = ev.target.closest('[data-vk]'); if (b && b.dataset.vk !== kind) { close(); showVideo(b.dataset.vk, false); }
+    });
+  }
+  // Count missing (Mark 12/12): a stage sticker with no job quantity. Photo + pick a PM; the PM is emailed and answers
+  // from the email; the driver gets a pop-up with the count the next time they open the app.
+  // Damaged piece in the yard (Mark 12/12, mainly truck drivers): photo, plant, tap where it is on the aerial photo.
+  // Emailed to Settings "Yard damage email" (Mark + Nathan Imler) with the map marked.
+  var YARD_MAPS = { NBT: 'yard/nbt.jpg', ST: 'yard/st.jpg' };
+  function damageBtn() {
+    return D && D.yardDamage ? '<button class="btn btn-outline big-report" data-act="damage" style="margin-top:8px">⚠ Damaged piece in the yard</button>' : '';
+  }
+  function formDamage() {
+    var pl = tab === 'stock' ? yardNow() : plant, pin = null;
+    openSheet('<h3>Damaged piece in the yard</h3><div class="sub">Broken or chipped and needs repair? Take a photo and show roughly where it is. Mark gets an email.</div>' +
+      '<div class="field"><label>Photo of the piece</label><div class="photo-pick"><div id="photoPrevs" class="prevs"></div>' +
+      '<label class="btn btn-red" style="margin:0">📷 Take photo<input type="file" accept="image/*" capture="environment" multiple data-photo hidden></label></div></div>' +
+      '<div class="field"><label>Which plant?</label><div class="seg" id="dmgPlant">' + ['NBT', 'ST'].map(function (k) {
+        return '<button type="button" data-dp="' + k + '" class="' + (k === pl ? 'on' : '') + '">' + PLANTS[k] + '</button>'; }).join('') + '</div></div>' +
+      '<div class="field"><label>Where is it? <span class="hint">(tap the map, optional)</span></label>' +
+      '<div class="yard-map" id="yardMap"><img id="yardImg" src="' + YARD_MAPS[pl] + '" alt="Aerial photo of the yard"><span class="yard-pin" id="yardPin" hidden></span></div></div>' +
+      '<div class="field"><label>What’s wrong? <span class="hint">(optional)</span></label><input type="text" name="note" placeholder="Example: chipped corner on a 4x4 box culvert"></div>',
+      function (v) {
+        if (!pendingPhotos.length) throw new Error('Take a photo of the piece first.');
+        var p = { plant: pl, note: v.note, photos: pendingPhotos };
+        if (pin) { p.x = pin.x; p.y = pin.y; p.map = markedMap(pin); }
+        return api('damageReport', p);
+      });
+    $('#saveBtn').textContent = 'Send';
+    var mapEl = $('#yardMap'), pinEl = $('#yardPin');
+    mapEl.addEventListener('click', function (ev) {
+      var r = $('#yardImg').getBoundingClientRect();
+      pin = { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) };
+      pinEl.style.left = (pin.x * 100) + '%'; pinEl.style.top = (pin.y * 100) + '%'; pinEl.hidden = false;
+    });
+    $('#dmgPlant').addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-dp]'); if (!b || b.dataset.dp === pl) return;
+      pl = b.dataset.dp; pin = null; pinEl.hidden = true; $('#yardImg').src = YARD_MAPS[pl];
+      $('#dmgPlant').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    });
+  }
+  // The map with a red pin, as a picture for the email
+  function markedMap(pin) {
+    try {
+      var img = $('#yardImg'), w = 1200, h = Math.round(w * img.naturalHeight / img.naturalWidth) || 675;
+      var c = document.createElement('canvas'); c.width = w; c.height = h;
+      var g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+      var x = pin.x * w, y = pin.y * h;
+      g.lineWidth = 6; g.strokeStyle = '#fff'; g.fillStyle = '#C8102E';
+      g.beginPath(); g.arc(x, y, 34, 0, Math.PI * 2); g.lineWidth = 8; g.strokeStyle = '#C8102E'; g.stroke();
+      g.beginPath(); g.arc(x, y, 34, 0, Math.PI * 2); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+      g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
+      return c.toDataURL('image/jpeg', 0.8);
+    } catch (e) { return ''; }
+  }
+  function canCountMissing() { return !!(D && D.pms && D.pms.length); }
+  function countMissingBtn() {
+    return canCountMissing() ? '<button class="btn btn-outline big-report" data-act="countMissing" style="margin-top:8px">🏷️ Count missing on a sticker</button>' : '';
+  }
+  function countAskList() {
+    var list = (D.countAsks || []).filter(function (c) { return c.plant === plant || (tab === 'stock' && c.plant === yardNow()); });
+    if (!list.length) return '';
+    return '<div class="card count-asks" style="margin-top:10px">' + list.slice().reverse().slice(0, 5).map(function (c) {
+      var done = c.status === 'Answered';
+      return '<button class="row" data-act="countAsk" data-id="' + esc(c.id) + '"><span class="main"><div class="title">' +
+        (done ? 'Count is in: <b>' + esc(c.count) + '</b>' : 'Waiting on ' + esc(c.pm)) + '</div><div class="meta">' + (c.note ? esc(c.note) + ' · ' : '') +
+        'asked ' + short(c.asked) + (done ? ' · ' + esc(c.pm) : '') + '</div></span>' + (done ? '<span class="pill green">✓</span>' : '<span class="pill amber">waiting</span>') + '</button>';
+    }).join('') + '</div>';
+  }
+  function showCountAsk(id) {
+    var c = (D.countAsks || []).find(function (x) { return x.id === id; }); if (!c) return;
+    var links = photoLinks(c.photo);
+    openSheet('<h3>' + (c.status === 'Answered' ? 'Count is in: ' + esc(c.count) : 'Waiting on ' + esc(c.pm)) + '</h3>' +
+      '<div class="sub">Asked ' + short(c.asked) + ' · ' + esc(c.pm) + (c.note ? ' · ' + esc(c.note) : '') + '</div>' +
+      (c.answerNote ? '<div class="np-msg" style="margin-top:8px">' + esc(c.pm) + ': ' + esc(c.answerNote) + '</div>' : '') +
+      (links.length ? photoThumbs(links) : ''), function () { return null; });
+    $('#saveBtn').hidden = true; sheet.querySelector('[data-act=cancel]').textContent = 'Close';
+  }
+  function formCountMissing() {
+    var pl = tab === 'stock' ? yardNow() : plant;
+    if (D.user.plants.indexOf(pl) < 0) pl = plant;
+    openSheet('<h3>Count missing on a sticker</h3><div class="sub">' + PLANTS[pl] + '. The PM you pick gets an email with your photo. When they send the count, it pops up here.</div>' +
+      '<div class="field"><label>Photo of the sticker</label><div class="photo-pick"><div id="photoPrevs" class="prevs"></div>' +
+      '<label class="btn btn-red" style="margin:0">📷 Take photo<input type="file" accept="image/*" capture="environment" data-photo hidden></label></div></div>' +
+      '<div class="field"><label>Which PM?</label><div class="pm-pick">' + D.pms.map(function (n) {
+        return '<label class="pm-opt"><input type="radio" name="pmPick" value="' + esc(n) + '"> <span>' + esc(n) + '</span></label>'; }).join('') + '</div></div>' +
+      '<div class="field"><label>Note <span class="hint">(optional: job, product)</span></label><input type="text" name="note" placeholder="Example: Smith job, 48&quot; MH bases"></div>',
+      function (v) {
+        var pm = (sheet.querySelector('input[name=pmPick]:checked') || {}).value;
+        if (!pendingPhotos.length) throw new Error('Take a photo of the sticker first.');
+        if (!pm) throw new Error('Pick a PM.');
+        return api('countAsk', { plant: pl, pm: pm, note: v.note, photos: pendingPhotos });
+      });
+    $('#saveBtn').textContent = 'Send to PM';
   }
 
   function issueRow(x) {
@@ -1325,8 +1492,8 @@
   function byArrived(a, b) { return (b.arrived || 0) - (a.arrived || 0); }
   function byAdded(a, b) { return String(b.added || '').localeCompare(String(a.added || '')) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }); }
   function deliveriesPage() {
-    var h = '<div class="sub">Deliveries · ' + PLANTS[plant] + '</div>';
-    h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' +
+    var h = '<div class="sub">Incoming deliveries · ' + PLANTS[plant] + '</div>';
+    h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' + countMissingBtn() + damageBtn() + countAskList() +
       // Receive only (forklift drivers, Mark 12/4): they mark things in but don't add to the waiting list
       (D.sections && D.sections.add === false ? '' : '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ I’m waiting on a delivery</button>');
     var all = delsHere(), q = delSearch.trim().toLowerCase();
@@ -1470,7 +1637,11 @@
       });
     };
   }
-  function closeSheet() { sheetWrap.hidden = true; sheet.innerHTML = ''; sheetPanel.style.transform = ''; }
+  function closeSheet() {
+    sheetWrap.hidden = true; sheet.innerHTML = ''; sheetPanel.style.transform = '';
+    var cb = afterSheet; afterSheet = null; if (cb) setTimeout(cb, 350);
+  }
+  var afterSheet = null; // runs once the open pop-up closes (the next first-open prompt)
   // Swipe down / X / tap outside: close, but ask first if something was typed and not saved
   function tryCloseSheet() {
     var f = $('form', sheet);
@@ -1599,8 +1770,8 @@
       return '<option value="' + esc(e.id) + '"' + (e.id === sel ? ' selected' : '') + '>' + esc(label(e)) + (formOut(e) ? ' (out of service)' : '') + '</option>'; }).join('') : '');
   }
   var EQUIP_TYPES = ['Batch plant', 'Mixer', 'Production', 'Hoist', 'Lifting', 'Mobile', 'Shop', 'Forms', 'Safety', 'Other'];
-  // Only Mark adds machines from the pick lists (Mark 11/28: "let it just be me").
-  function canAddMachine() { return !!(D && D.user.owner && /^mark\b/i.test(D.user.name || '')); }
+  // Owners and managers add a missing machine (Mark 12/11; Users Role = Management). Older Code.gs: Mark only.
+  function canAddMachine() { return !!(D && (D.user.canAddEquip || (D.user.owner && /^mark\b/i.test(D.user.name || '')))); }
   // If "+ Add a new machine…" was picked, create it first, then carry on with the new machine's ID.
   function withMachine(v) {
     if (v.equip !== '__new') return Promise.resolve(v.equip);
@@ -2166,6 +2337,7 @@
       return '<button class="' + (s[0] === stockSub ? 'on' : '') + '" data-act="stockSub" data-id="' + s[0] + '">' + s[1] +
         (s[0] === 'requests' && nReq ? ' <b class="seg-n">' + nReq + '</b>' : '') + '</button>';
     }).join('') + '</div>' : '';
+    h += countMissingBtn() + damageBtn() + countAskList();
     if (stockSub === 'walk') return h + stockWalk();
     if (stockSub === 'requests') return h + stockReqPage();
     if (stockSub === 'sheet') return h + (review ? stockReview() : stockPastePage());
@@ -2402,7 +2574,7 @@
     return TAB_ORDER.filter(function (t) { return pick.indexOf(t) >= 0; });
   }
   function tabBadges() {
-    return { todo: tasksHere().filter(function (t) { return taskState(t).n < 0; }).length, problems: openIssuesHere().length,
+    return { todo: tasksHere().filter(function (t) { return taskState(t).n < 0; }).length + (D.sections && D.sections.maint === false ? 0 : formsToFix().length), problems: openIssuesHere().length,
              inventory: D.parts ? needsOrder().length : 0, deliveries: D.sections && D.sections.del ? unclaimedHere().length : 0,
              stock: D.stock ? stockRequests().length : 0 };
   }
@@ -2524,7 +2696,7 @@
       case 'done': if (pending['completeTask:' + id]) toast('Still sending that one…'); else formDone(id); break;
       case 'task': formTaskInfo(id); break;
       case 'rounds': roundsSheet(id); break;
-      case 'scanDone': doScan(el.dataset.equip, Array.prototype.map.call(view.querySelectorAll('#scanPanel [data-tick]:checked'), function (c) { return c.value; }), !(SCANNED === el.dataset.equip && SCANQ)); break;
+      case 'scanDone': doScan(el.dataset.equip, Array.prototype.filter.call(view.querySelectorAll('#scanPanel [data-tick]'), function (c) { return c.type === 'hidden' || c.checked; }).map(function (c) { return c.value; }), !(SCANNED === el.dataset.equip && SCANQ)); break;
       case 'cantScan': CANTSCAN = el.dataset.equip; render(); break;
       case 'cantScanList': closeSheet(); CANTSCAN = el.dataset.equip; go('equip', el.dataset.equip); break;
       case 'handTick': closeSheet(); doScan(el.dataset.id, [el.dataset.task], true); break;
@@ -2568,6 +2740,10 @@
         break;
       case 'addTaskNote': addTaskNote(id); break;
       case 'delCameIn': formCameIn(); break;
+      case 'countMissing': formCountMissing(); break;
+      case 'damage': formDamage(); break;
+      case 'countAsk': showCountAsk(id); break;
+      case 'howto': showVideo(null, false); break;
       case 'delAdd': formDelAdd(); break;
       case 'delOpen': formDelivery(id); break;
       case 'delPick': formDelReceive(id); break;
@@ -2610,6 +2786,7 @@
     var words = ev.target.value.trim().toLowerCase().split(/\s+/);
     sheet.querySelectorAll('.pick-list [data-text]').forEach(function (b) { b.hidden = !words.every(function (w) { return b.dataset.text.indexOf(w) >= 0; }); });
   });
+  $('#howtoBtn').addEventListener('click', function () { showVideo(null, false); });
   $('#refreshBtn').addEventListener('click', function () { load(false); if (stack.length && stack[stack.length - 1].kind === 'usage') fetchUsage(); });
   $('#usageBtn').addEventListener('click', function () { if (!stack.length || stack[stack.length - 1].kind !== 'usage') go('usage'); fetchUsage(); });
   document.addEventListener('visibilitychange', function () {

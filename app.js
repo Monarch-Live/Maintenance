@@ -1022,6 +1022,55 @@
   }
   // Count missing (Mark 12/12): a stage sticker with no job quantity. Photo + pick a PM; the PM is emailed and answers
   // from the email; the driver gets a pop-up with the count the next time they open the app.
+  // Damaged piece in the yard (Mark 12/12, mainly truck drivers): photo, plant, tap where it is on the aerial photo.
+  // Emailed to Settings "Yard damage email" (Mark + Nathan Imler) with the map marked.
+  var YARD_MAPS = { NBT: 'yard/nbt.jpg', ST: 'yard/st.jpg' };
+  function damageBtn() {
+    return D && D.yardDamage ? '<button class="btn btn-outline big-report" data-act="damage" style="margin-top:8px">⚠ Damaged piece in the yard</button>' : '';
+  }
+  function formDamage() {
+    var pl = tab === 'stock' ? yardNow() : plant, pin = null;
+    openSheet('<h3>Damaged piece in the yard</h3><div class="sub">Broken or chipped and needs repair? Take a photo and show roughly where it is. Mark gets an email.</div>' +
+      '<div class="field"><label>Photo of the piece</label><div class="photo-pick"><div id="photoPrevs" class="prevs"></div>' +
+      '<label class="btn btn-red" style="margin:0">📷 Take photo<input type="file" accept="image/*" capture="environment" multiple data-photo hidden></label></div></div>' +
+      '<div class="field"><label>Which plant?</label><div class="seg" id="dmgPlant">' + ['NBT', 'ST'].map(function (k) {
+        return '<button type="button" data-dp="' + k + '" class="' + (k === pl ? 'on' : '') + '">' + PLANTS[k] + '</button>'; }).join('') + '</div></div>' +
+      '<div class="field"><label>Where is it? <span class="hint">(tap the map, optional)</span></label>' +
+      '<div class="yard-map" id="yardMap"><img id="yardImg" src="' + YARD_MAPS[pl] + '" alt="Aerial photo of the yard"><span class="yard-pin" id="yardPin" hidden></span></div></div>' +
+      '<div class="field"><label>What’s wrong? <span class="hint">(optional)</span></label><input type="text" name="note" placeholder="Example: chipped corner on a 4x4 box culvert"></div>',
+      function (v) {
+        if (!pendingPhotos.length) throw new Error('Take a photo of the piece first.');
+        var p = { plant: pl, note: v.note, photos: pendingPhotos };
+        if (pin) { p.x = pin.x; p.y = pin.y; p.map = markedMap(pin); }
+        return api('damageReport', p);
+      });
+    $('#saveBtn').textContent = 'Send';
+    var mapEl = $('#yardMap'), pinEl = $('#yardPin');
+    mapEl.addEventListener('click', function (ev) {
+      var r = $('#yardImg').getBoundingClientRect();
+      pin = { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) };
+      pinEl.style.left = (pin.x * 100) + '%'; pinEl.style.top = (pin.y * 100) + '%'; pinEl.hidden = false;
+    });
+    $('#dmgPlant').addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-dp]'); if (!b || b.dataset.dp === pl) return;
+      pl = b.dataset.dp; pin = null; pinEl.hidden = true; $('#yardImg').src = YARD_MAPS[pl];
+      $('#dmgPlant').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    });
+  }
+  // The map with a red pin, as a picture for the email
+  function markedMap(pin) {
+    try {
+      var img = $('#yardImg'), w = 1200, h = Math.round(w * img.naturalHeight / img.naturalWidth) || 675;
+      var c = document.createElement('canvas'); c.width = w; c.height = h;
+      var g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+      var x = pin.x * w, y = pin.y * h;
+      g.lineWidth = 6; g.strokeStyle = '#fff'; g.fillStyle = '#C8102E';
+      g.beginPath(); g.arc(x, y, 34, 0, Math.PI * 2); g.lineWidth = 8; g.strokeStyle = '#C8102E'; g.stroke();
+      g.beginPath(); g.arc(x, y, 34, 0, Math.PI * 2); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+      g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
+      return c.toDataURL('image/jpeg', 0.8);
+    } catch (e) { return ''; }
+  }
   function canCountMissing() { return !!(D && D.pms && D.pms.length); }
   function countMissingBtn() {
     return canCountMissing() ? '<button class="btn btn-outline big-report" data-act="countMissing" style="margin-top:8px">🏷️ Count missing on a sticker</button>' : '';
@@ -1444,7 +1493,7 @@
   function byAdded(a, b) { return String(b.added || '').localeCompare(String(a.added || '')) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }); }
   function deliveriesPage() {
     var h = '<div class="sub">Incoming deliveries · ' + PLANTS[plant] + '</div>';
-    h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' + countMissingBtn() + countAskList() +
+    h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' + countMissingBtn() + damageBtn() + countAskList() +
       // Receive only (forklift drivers, Mark 12/4): they mark things in but don't add to the waiting list
       (D.sections && D.sections.add === false ? '' : '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ I’m waiting on a delivery</button>');
     var all = delsHere(), q = delSearch.trim().toLowerCase();
@@ -2288,7 +2337,7 @@
       return '<button class="' + (s[0] === stockSub ? 'on' : '') + '" data-act="stockSub" data-id="' + s[0] + '">' + s[1] +
         (s[0] === 'requests' && nReq ? ' <b class="seg-n">' + nReq + '</b>' : '') + '</button>';
     }).join('') + '</div>' : '';
-    h += countMissingBtn() + countAskList();
+    h += countMissingBtn() + damageBtn() + countAskList();
     if (stockSub === 'walk') return h + stockWalk();
     if (stockSub === 'requests') return h + stockReqPage();
     if (stockSub === 'sheet') return h + (review ? stockReview() : stockPastePage());
@@ -2692,6 +2741,7 @@
       case 'addTaskNote': addTaskNote(id); break;
       case 'delCameIn': formCameIn(); break;
       case 'countMissing': formCountMissing(); break;
+      case 'damage': formDamage(); break;
       case 'countAsk': showCountAsk(id); break;
       case 'howto': showVideo(null, false); break;
       case 'delAdd': formDelAdd(); break;

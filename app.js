@@ -12,7 +12,7 @@
   // Without one (e.g. the Reliance tech's phone), the app shows only that hoist and lets them log service.
   var QR = String(qs.get('q') || '').trim().toUpperCase();
   var QRMODE = !!(QR && !TOKEN);
-  var SCANQ = QR, SCANNED = '';   // the sticker code this visit came from, and which hoist it opened (5.0: only a scan checks a hoist off)
+  var SCANQ = QR, SCANNED = '', CANTSCAN = '';   // the sticker code this visit came from, and which hoist it opened (5.0: only a scan checks a hoist off)
   // ?app=inventory = opened from the "Monarch Inventory" home-screen icon: same app, starts on Inventory (Mark 12/9)
   var APPMODE = qs.get('app') === 'inventory';
 
@@ -397,11 +397,12 @@
     var h = '<h3>' + esc(roundLabel(rd.name)) + '</h3><div class="sub">' + PLANTS[rd.plant] + ' · ' + n + ' of ' + tot + (rel ? ' logged by Reliance' : ' hoists done') +
       (rd.due ? ' · due ' + pretty(rd.due) : '') + '</div><div class="meter big"><i style="width:' + (tot ? Math.round(n / tot * 100) : 0) + '%"></i></div>';
     h += rel ? '<div class="sub">Counted from the service records Reliance logs on each hoist\u2019s page.</div>'
-             : '<div class="sub">' + (canHand() ? 'Scan each hoist\u2019s sticker to check it off. If a sticker is missing, tap \u201cby hand\u201d.' : 'Scan each hoist\u2019s sticker to check it off.') + '</div>';
+             : '<div class="sub">' + (canHand() ? 'Scan each hoist\u2019s sticker to check it off. If a sticker is missing, tap \u201cby hand\u201d.' : 'Scan each hoist\u2019s sticker to check it off. If a sticker won\u2019t scan, tap \u201ccan\u2019t scan\u201d.') + '</div>';
     h += '<h2>Still to do <span class="count">' + todo.length + '</span></h2>';
     h += todo.length ? '<div class="card">' + todo.map(function (x) {
       return '<div class="row"><div class="main"><div class="title">' + esc(x.num) + '</div><div class="meta">' + esc(x.where) + '</div></div>' +
-        (canHand() && !rel ? '<button class="btn btn-plain" style="flex:none;width:auto;padding:8px 12px;margin:0" data-act="handTick" data-id="' + esc(x.id) + '" data-task="' + esc(taskId) + '">by hand</button>' : '') + '</div>';
+        (rel ? '' : canHand() ? '<button class="btn btn-plain" style="flex:none;width:auto;padding:8px 12px;margin:0" data-act="handTick" data-id="' + esc(x.id) + '" data-task="' + esc(taskId) + '">by hand</button>'
+          : '<button class="btn btn-plain" style="flex:none;width:auto;padding:8px 12px;margin:0" data-act="cantScanList" data-equip="' + esc(x.id) + '">can\u2019t scan</button>') + '</div>';
     }).join('') + '</div>' : '<div class="allgood">\u2713 Every hoist is done</div>';
     if (done.length) h += '<h2>Done <span class="count">' + done.length + '</span></h2><div class="card">' + done.map(function (x) {
       var d = rd.done[x.id];
@@ -411,32 +412,39 @@
     openSheet(h, function () { return null; });
     $('#saveBtn').hidden = true; $('[data-act=cancel]', sheet).textContent = 'Close';
   }
-  // The tick boxes on a hoist's page. Opens from a sticker scan; an owner or foreman can also tick by hand.
+  // The tick boxes on a hoist's page. Opens from a sticker scan; an owner can also tick by hand, the crew via "Can't read the QR code" (Mark emailed).
   function scanPanel(e) {
     if (!D.rounds || !isHoist(e) || D.user.contractor) return '';
     var rs = D.rounds.filter(function (x) { return x.mode === 'scan' && x.plant === e.plant && x.scope.some(function (h) { return h.id === e.id; }); });
     if (!rs.length) return '';
-    var scanned = SCANNED === e.id && !!SCANQ, hand = !scanned && canHand();
+    var scanned = SCANNED === e.id && !!SCANQ, hand = !scanned && canHand(), cant = !scanned && !hand && CANTSCAN === e.id;
     var todo = rs.filter(function (x) { return !x.done[e.id]; }), did = rs.filter(function (x) { return !!x.done[e.id]; });
     var h = '<div class="scanpanel' + (scanned ? ' scanned' : '') + '" id="scanPanel">';
     did.forEach(function (x) { var d = x.done[e.id]; h += '<div class="scandone">\u2713 ' + esc(roundLabel(x.name)) + ': ' + esc(d.by) + ', ' + short(d.date) + (d.hand ? ' (by hand)' : '') + '</div>'; });
-    if (todo.length && (scanned || hand)) {
-      h += '<div class="group-h">' + (scanned ? 'Tick what you did' : 'Check off by hand <span class="hint">(no scan)</span>') + '</div>';
+    if (todo.length && (scanned || hand || cant)) {
+      h += '<div class="group-h">' + (scanned ? 'Tick what you did' : cant ? 'Can\u2019t read the QR code' : 'Check off by hand <span class="hint">(no scan)</span>') + '</div>';
       todo.forEach(function (x) {
         h += '<label class="chk"><input type="checkbox" data-tick value="' + esc(x.task) + '"' + (/guide|rectifier/i.test(x.name) ? '' : ' checked') + '> ' + esc(roundLabel(x.name)) + '</label>';
       });
+      if (cant) h += '<div class="field" style="margin:10px 0"><textarea id="cantNote" style="min-height:64px" placeholder="What\u2019s wrong with the sticker? (torn, faded, missing\u2026)"></textarea></div>';
       h += '<button class="btn btn-green big-done" data-act="scanDone" data-equip="' + esc(e.id) + '">\u2713 Done</button>';
+      if (cant) h += '<div class="sub">Mark gets an email so he can print a new sticker.</div>';
       if (hand) h += '<div class="sub">Shows in the history as \u201cby hand, not scanned\u201d.</div>';
     } else if (todo.length) {
-      h += '<div class="assigned-note">To check this hoist off, scan the sticker on it with your phone\u2019s camera.</div>';
+      h += '<div class="assigned-note">To check this hoist off, scan the sticker on it with your phone\u2019s camera.</div>' +
+        '<button class="link" data-act="cantScan" data-equip="' + esc(e.id) + '">Can\u2019t read the QR code?</button>';
     }
     return h + '</div>';
   }
   function doScan(equipId, ticks, hand) {
     if (!ticks.length) { toast('Tick what you did first.', true); return; }
-    showBusy('Saving\u2026');
     var p = { equip: equipId, ticks: ticks };
-    if (hand) p.hand = true; else p.q = SCANQ;
+    if (hand && !canHand()) { // the crew's "Can't read the QR code": needs a note, and Mark is emailed
+      var note = ($('#cantNote') || {}).value || '';
+      if (!note.trim()) { toast('Say what\u2019s wrong with the sticker first.', true); return; }
+      p.cantScan = true; p.note = note.trim(); CANTSCAN = '';
+    } else if (hand) p.hand = true; else p.q = SCANQ;
+    showBusy('Saving\u2026');
     api('scanDone', p).then(function (r) { hideBusy(); toast(r.message); }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
   }
 
@@ -2517,6 +2525,8 @@
       case 'task': formTaskInfo(id); break;
       case 'rounds': roundsSheet(id); break;
       case 'scanDone': doScan(el.dataset.equip, Array.prototype.map.call(view.querySelectorAll('#scanPanel [data-tick]:checked'), function (c) { return c.value; }), !(SCANNED === el.dataset.equip && SCANQ)); break;
+      case 'cantScan': CANTSCAN = el.dataset.equip; render(); break;
+      case 'cantScanList': closeSheet(); CANTSCAN = el.dataset.equip; go('equip', el.dataset.equip); break;
       case 'handTick': closeSheet(); doScan(el.dataset.id, [el.dataset.task], true); break;
       case 'report': formReport(eq); break;
       case 'addTask': formAddTask(eq); break;

@@ -1274,7 +1274,7 @@
     var need = needsOrder();
     var onOrder = ordersHere().filter(function (o) { return o.status === 'Ordered'; });
     if (need.length) h += '<h2 class="red">Needs ordering <span class="count">' + need.length + '</span></h2><div class="card">' + need.map(needRow).join('') + '</div>' +
-      '<div class="sub" style="margin-top:6px">Restock it yourself, or tap it and Request order so it goes on Mark’s list.</div>';
+      '<div class="sub" style="margin-top:6px">These go out in the weekly low-parts email. Urgent? Tap it and Request order.</div>';
     if (onOrder.length) h += '<h2 class="amber">On order <span class="count">' + onOrder.length + '</span></h2><div class="card">' + onOrder.map(orderRow).join('') + '</div>';
     h += '<input id="invSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search parts, part #, supplier…" value="' + esc(invSearch) + '" autocomplete="off">';
     var all = partsHere(), q = invSearch.trim().toLowerCase();

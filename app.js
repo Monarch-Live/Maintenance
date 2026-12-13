@@ -1075,7 +1075,7 @@
   }
   function canCountMissing() { return !!(D && D.pms && D.pms.length); }
   function countMissingBtn() {
-    return canCountMissing() ? '<button class="mini-btn" data-act="countMissing">🏷️ Count missing</button>' : '';
+    return canCountMissing() ? '<button class="mini-btn" data-act="countMissing">🏷️ Inlet count missing</button>' : '';
   }
   // Mark 12/12: the two rarely-used reports sit side by side as small buttons under the big ones
   // Mark 12/12: one small "Report a problem" button. Newberrytown: pick Count missing or Damaged piece. Strinestown: Damaged piece only
@@ -1089,7 +1089,7 @@
     if (!countHere()) { formDamage(); return; }
     if (!(D && D.yardDamage)) { formCountMissing(); return; }
     openSheet('<h3>Report a problem</h3><div class="sub">' + PLANTS[hereNow()] + '</div><div class="pick-two">' +
-      '<button type="button" class="btn btn-outline big-report" data-act="countMissing">\ud83c\udff7\ufe0f Count missing on a sticker</button>' +
+      '<button type="button" class="btn btn-outline big-report" data-act="countMissing">\ud83c\udff7\ufe0f Inlet count missing on sticker</button>' +
       '<button type="button" class="btn btn-outline big-report" data-act="damage">\u26a0 Damaged piece in the yard</button></div>', function () { return null; });
     $('#saveBtn').hidden = true;
   }
@@ -1114,7 +1114,7 @@
   }
   function formCountMissing() {
     var pl = 'NBT'; // Count missing is Newberrytown only for now (Mark 12/12)
-    openSheet('<h3>Count missing on a sticker</h3><div class="sub">' + PLANTS[pl] + '. The PM you pick gets an email with your photo. When they send the count, it pops up here.</div>' +
+    openSheet('<h3>Inlet count missing on sticker</h3><div class="sub">' + PLANTS[pl] + '. The PM you pick gets an email with your photo. When they send the count, it pops up here.</div>' +
       '<div class="field"><label>Photo of the sticker</label><div class="photo-pick"><div id="photoPrevs" class="prevs"></div>' +
       '<label class="btn btn-red" style="margin:0">📷 Take photo<input type="file" accept="image/*" capture="environment" data-photo hidden></label></div></div>' +
       '<div class="field"><label>Which PM?</label><div class="pm-pick">' + D.pms.map(function (n) {

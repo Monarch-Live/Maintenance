@@ -50,7 +50,7 @@
     .then(function (res) {
       if (!res.ok) return fail(res.error || 'Something went wrong.');
       var x = res.c, photos = String(x.photo || '').split(/\s+/).map(thumb).filter(String);
-      main.innerHTML = '<h1>Count missing on a sticker</h1>' +
+      main.innerHTML = '<h1>Inlet count missing on sticker</h1>' +
         '<p class="sub">' + esc(x.askedBy) + ' · ' + esc(x.plant) + ' · ' + esc(x.asked) + '</p>' +
         '<div class="card">' + (x.note ? '<div><b>Note:</b> ' + esc(x.note) + '</div>' : '<div>' + esc(x.askedBy) + ' found a stage sticker with no count on it.</div>') +
         photos.map(function (p) { return '<a href="' + esc(p.replace('sz=w1200', 'sz=w2400')) + '" target="_blank" rel="noopener"><img src="' + esc(p) + '" alt="Photo of the sticker"></a>'; }).join('') + '</div>' +

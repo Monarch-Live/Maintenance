@@ -1026,7 +1026,7 @@
   // Emailed to Settings "Yard damage email" (Mark + Nathan Imler) with the map marked.
   var YARD_MAPS = { NBT: 'yard/nbt.jpg', ST: 'yard/st.jpg' };
   function damageBtn() {
-    return D && D.yardDamage ? '<button class="btn btn-outline big-report" data-act="damage" style="margin-top:8px">⚠ Damaged piece in the yard</button>' : '';
+    return D && D.yardDamage ? '<button class="mini-btn" data-act="damage">⚠ Damaged piece</button>' : '';
   }
   function formDamage() {
     var pl = tab === 'stock' ? yardNow() : plant, pin = null;
@@ -1073,8 +1073,10 @@
   }
   function canCountMissing() { return !!(D && D.pms && D.pms.length); }
   function countMissingBtn() {
-    return canCountMissing() ? '<button class="btn btn-outline big-report" data-act="countMissing" style="margin-top:8px">🏷️ Count missing on a sticker</button>' : '';
+    return canCountMissing() ? '<button class="mini-btn" data-act="countMissing">🏷️ Count missing</button>' : '';
   }
+  // Mark 12/12: the two rarely-used reports sit side by side as small buttons under the big ones
+  function miniBtns() { var b = countMissingBtn() + damageBtn(); return b ? '<div class="mini-btns">' + b + '</div>' : ''; }
   function countAskList() {
     var list = (D.countAsks || []).filter(function (c) { return c.plant === plant || (tab === 'stock' && c.plant === yardNow()); });
     if (!list.length) return '';
@@ -1493,9 +1495,10 @@
   function byAdded(a, b) { return String(b.added || '').localeCompare(String(a.added || '')) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }); }
   function deliveriesPage() {
     var h = '<div class="sub">Incoming deliveries · ' + PLANTS[plant] + '</div>';
-    h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' + countMissingBtn() + damageBtn() + countAskList() +
+    h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' +
       // Receive only (forklift drivers, Mark 12/4): they mark things in but don't add to the waiting list
-      (D.sections && D.sections.add === false ? '' : '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ I’m waiting on a delivery</button>');
+      (D.sections && D.sections.add === false ? '' : '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ Expecting a delivery<span class="btn-sub">Placed an order? Add it here</span></button>') +
+      miniBtns() + countAskList();
     var all = delsHere(), q = delSearch.trim().toLowerCase();
     h += '<input id="delSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search deliveries…" value="' + esc(delSearch) + '" autocomplete="off">';
     if (q) {
@@ -1577,7 +1580,7 @@
   }
 
   function formDelAdd() {
-    openSheet('<h3>I’m waiting on a delivery</h3><div class="sub">' + PLANTS[plant] + '. When it comes in you get an email with where it was put and a photo.</div>' +
+    openSheet('<h3>Expecting a delivery</h3><div class="sub">' + PLANTS[plant] + '. When it comes in you get an email with where it was put and a photo.</div>' +
       '<div class="field"><label>What is it?</label><input type="text" name="item" placeholder="Example: anchor bolts for the Blank Street job"></div>' +
       '<div class="field"><label>Coming from <span class="hint">(company)</span></label><input type="text" name="from" placeholder="Example: Grainger"></div>', function (v) {
         if (!v.item) throw new Error('Say what you’re waiting on.');
@@ -2337,7 +2340,7 @@
       return '<button class="' + (s[0] === stockSub ? 'on' : '') + '" data-act="stockSub" data-id="' + s[0] + '">' + s[1] +
         (s[0] === 'requests' && nReq ? ' <b class="seg-n">' + nReq + '</b>' : '') + '</button>';
     }).join('') + '</div>' : '';
-    h += countMissingBtn() + damageBtn() + countAskList();
+    h += miniBtns() + countAskList();
     if (stockSub === 'walk') return h + stockWalk();
     if (stockSub === 'requests') return h + stockReqPage();
     if (stockSub === 'sheet') return h + (review ? stockReview() : stockPastePage());

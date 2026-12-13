@@ -316,7 +316,7 @@
       sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : 'Inventory';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
-    $('#usageBtn').hidden = !(D.user.owner && D.usage) || QRMODE;
+    $('#usageBtn').hidden = !(D.user.owner && D.usage && !D.user.noStats) || QRMODE;
     $('#howtoBtn').hidden = !D.v53 || !!D.user.contractor || QRMODE;
     usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', usage: 'usage' }[top.kind] : tab);
     $('#tabs').hidden = !!D.user.contractor || shown < 2;
@@ -2604,7 +2604,7 @@
       return '<button type="button" class="row" data-tab="' + t + '"><span class="main"><div class="title">' + TAB_NAMES[t] + '</div></span>' +
         (b[t] ? '<span class="pill red">' + b[t] + '</span>' : '') + '<span class="chev">›</span></button>';
     }).join('') +
-      (D.user.owner && D.usage ? '<button type="button" class="row" data-act="openUsage"><span class="main"><div class="title">Who’s using the app</div></span><span class="chev">›</span></button>' : '') + '</div>' +
+      (D.user.owner && D.usage && !D.user.noStats ? '<button type="button" class="row" data-act="openUsage"><span class="main"><div class="title">Who’s using the app</div></span><span class="chev">›</span></button>' : '') + '</div>' +
       '<div class="field"><label>Your bottom bar <span class="hint">(pick ' + (BAR_MAX - 1) + '; the rest stay here under More)</span></label><div class="card bar-pick">' +
       all.map(function (t) {
         return '<label class="row"><input type="checkbox" data-bar="' + t + '"' + (bar.indexOf(t) >= 0 ? ' checked' : '') + '><span class="main">' + TAB_NAMES[t] + '</span></label>';

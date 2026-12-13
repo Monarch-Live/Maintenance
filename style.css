@@ -450,3 +450,5 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .mini-btns .mini-btn:active, .mini-btns .mini-btn:hover { border-color: var(--red); color: var(--red); }
 @media (min-width: 1000px) { .mini-btns { max-width: 420px; } }
 @media (max-width: 480px) { .top-title { letter-spacing: .03em; font-size: 11.5px; overflow: hidden; } .top-row { gap: 6px; } .usage-btn, .howto-btn { width: 34px; } .refresh { width: 38px; } }
+.btn:has(.btn-sub) { flex-direction: column; gap: 0; }
+.btn .btn-sub { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 1px; }

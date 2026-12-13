@@ -343,7 +343,8 @@
     var el = $('#plantToggle');
     if (tab === 'stock' && !stack.length && D.stock && !D.user.contractor) { // Inventory: every yard, for everyone (like the old app)
       el.hidden = false;
-      el.innerHTML = ['NBT', 'ST'].map(function (y) { return '<button data-yard="' + y + '" class="' + (y === yardNow() ? 'on' : '') + '">' + PLANTS[y] + '</button>'; }).join('');
+      var ys = myYards(); if (ys.length < 2) { el.hidden = true; return; }
+      el.innerHTML = ys.map(function (y) { return '<button data-yard="' + y + '" class="' + (y === yardNow() ? 'on' : '') + '">' + PLANTS[y] + '</button>'; }).join('');
       return;
     }
     if (D.user.plants.length < 2) { el.hidden = true; return; }
@@ -1029,12 +1030,13 @@
     return D && D.yardDamage ? '<button class="mini-btn" data-act="damage">⚠ Damaged piece</button>' : '';
   }
   function formDamage() {
-    var pl = tab === 'stock' ? yardNow() : plant, pin = null;
+    var pl = hereNow(), pin = null, dps = myYards();
+    if (dps.indexOf(pl) < 0) pl = dps[0];
     openSheet('<h3>Damaged piece in the yard</h3><div class="sub">Broken or chipped and needs repair? Take a photo and show roughly where it is. Mark gets an email.</div>' +
       '<div class="field"><label>Photo of the piece</label><div class="photo-pick"><div id="photoPrevs" class="prevs"></div>' +
       '<label class="btn btn-red" style="margin:0">📷 Take photo<input type="file" accept="image/*" capture="environment" multiple data-photo hidden></label></div></div>' +
-      '<div class="field"><label>Which plant?</label><div class="seg" id="dmgPlant">' + ['NBT', 'ST'].map(function (k) {
-        return '<button type="button" data-dp="' + k + '" class="' + (k === pl ? 'on' : '') + '">' + PLANTS[k] + '</button>'; }).join('') + '</div></div>' +
+      (dps.length > 1 ? '<div class="field"><label>Which plant?</label><div class="seg" id="dmgPlant">' + dps.map(function (k) {
+        return '<button type="button" data-dp="' + k + '" class="' + (k === pl ? 'on' : '') + '">' + PLANTS[k] + '</button>'; }).join('') + '</div></div>' : '<div class="picked">' + PLANTS[pl] + '</div>') +
       '<div class="field"><label>Where is it? <span class="hint">(tap the map, optional)</span></label>' +
       '<div class="yard-map" id="yardMap"><img id="yardImg" src="' + YARD_MAPS[pl] + '" alt="Aerial photo of the yard"><span class="yard-pin" id="yardPin" hidden></span></div></div>' +
       '<div class="field"><label>What’s wrong? <span class="hint">(optional)</span></label><input type="text" name="note" placeholder="Example: chipped corner on a 4x4 box culvert"></div>',
@@ -1051,7 +1053,7 @@
       pin = { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) };
       pinEl.style.left = (pin.x * 100) + '%'; pinEl.style.top = (pin.y * 100) + '%'; pinEl.hidden = false;
     });
-    $('#dmgPlant').addEventListener('click', function (ev) {
+    if ($('#dmgPlant')) $('#dmgPlant').addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-dp]'); if (!b || b.dataset.dp === pl) return;
       pl = b.dataset.dp; pin = null; pinEl.hidden = true; $('#yardImg').src = YARD_MAPS[pl];
       $('#dmgPlant').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
@@ -1076,7 +1078,21 @@
     return canCountMissing() ? '<button class="mini-btn" data-act="countMissing">🏷️ Count missing</button>' : '';
   }
   // Mark 12/12: the two rarely-used reports sit side by side as small buttons under the big ones
-  function miniBtns() { var b = countMissingBtn() + damageBtn(); return b ? '<div class="mini-btns">' + b + '</div>' : ''; }
+  // Mark 12/12: one small "Report a problem" button. Newberrytown: pick Count missing or Damaged piece. Strinestown: Damaged piece only
+  // (Count missing is Newberrytown only for now).
+  function hereNow() { return tab === 'stock' ? yardNow() : plant; }
+  function countHere() { return canCountMissing() && hereNow() === 'NBT'; }
+  function miniBtns() {
+    return countHere() || (D && D.yardDamage) ? '<div class="mini-btns"><button class="mini-btn" data-act="yardProblem">\u26a0 Report a problem</button></div>' : '';
+  }
+  function formYardProblem() {
+    if (!countHere()) { formDamage(); return; }
+    if (!(D && D.yardDamage)) { formCountMissing(); return; }
+    openSheet('<h3>Report a problem</h3><div class="sub">' + PLANTS[hereNow()] + '</div><div class="pick-two">' +
+      '<button type="button" class="btn btn-outline big-report" data-act="countMissing">\ud83c\udff7\ufe0f Count missing on a sticker</button>' +
+      '<button type="button" class="btn btn-outline big-report" data-act="damage">\u26a0 Damaged piece in the yard</button></div>', function () { return null; });
+    $('#saveBtn').hidden = true;
+  }
   function countAskList() {
     var list = (D.countAsks || []).filter(function (c) { return c.plant === plant || (tab === 'stock' && c.plant === yardNow()); });
     if (!list.length) return '';
@@ -1097,8 +1113,7 @@
     $('#saveBtn').hidden = true; sheet.querySelector('[data-act=cancel]').textContent = 'Close';
   }
   function formCountMissing() {
-    var pl = tab === 'stock' ? yardNow() : plant;
-    if (D.user.plants.indexOf(pl) < 0) pl = plant;
+    var pl = 'NBT'; // Count missing is Newberrytown only for now (Mark 12/12)
     openSheet('<h3>Count missing on a sticker</h3><div class="sub">' + PLANTS[pl] + '. The PM you pick gets an email with your photo. When they send the count, it pops up here.</div>' +
       '<div class="field"><label>Photo of the sticker</label><div class="photo-pick"><div id="photoPrevs" class="prevs"></div>' +
       '<label class="btn btn-red" style="margin:0">📷 Take photo<input type="file" accept="image/*" capture="environment" data-photo hidden></label></div></div>' +
@@ -2241,7 +2256,9 @@
   function sStale(it) { return (it.updatedAt ? Math.floor((Date.now() - it.updatedAt) / DAY) : 9999) > ((D.stock && D.stock.staleDays) || 14); }
   function sToday(it) { return (it.updatedAt || 0) >= sStart(); }
   function stockAll() { return (D && D.stock && D.stock.items) || []; }
-  function yardNow() { if (yard !== 'NBT' && yard !== 'ST') yard = D.user.plants && D.user.plants[0] === 'ST' ? 'ST' : 'NBT'; return yard; }
+  // Mark 12/12: Inventory shows only the plants on your Users row (Both = both)
+  function myYards() { var ps = (D && D.user.plants || []).filter(function (p) { return p === 'NBT' || p === 'ST'; }); return ps.length ? ps : ['NBT', 'ST']; }
+  function yardNow() { var ys = myYards(); if (ys.indexOf(yard) < 0) yard = ys[0]; return yard; }
   function yardList() { var y = yardNow(); return stockAll().filter(function (i) { return i.yard === y; }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); }); }
   function stockById(id) { return stockAll().find(function (i) { return i.id === id; }); }
   function reqYards() { return (D.stock && D.stock.reqYards) || ['NBT', 'ST']; }
@@ -2743,8 +2760,9 @@
         break;
       case 'addTaskNote': addTaskNote(id); break;
       case 'delCameIn': formCameIn(); break;
-      case 'countMissing': formCountMissing(); break;
-      case 'damage': formDamage(); break;
+      case 'countMissing': if (!sheetWrap.hidden) closeSheet(); formCountMissing(); break;
+      case 'damage': if (!sheetWrap.hidden) closeSheet(); formDamage(); break;
+      case 'yardProblem': formYardProblem(); break;
       case 'countAsk': showCountAsk(id); break;
       case 'howto': showVideo(null, false); break;
       case 'delAdd': formDelAdd(); break;

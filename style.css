@@ -444,3 +444,9 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .yard-map img { width: 100%; display: block; }
 .yard-pin { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; border: 4px solid var(--red);
   box-shadow: 0 0 0 3px #fff, 0 2px 6px rgba(0,0,0,.5); background: rgba(200,16,46,.25); pointer-events: none; }
+.mini-btns { display: flex; gap: 8px; margin: 10px 0 4px; }
+.mini-btns .mini-btn { flex: 1 1 0; background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 7px 8px;
+  font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.mini-btns .mini-btn:active, .mini-btns .mini-btn:hover { border-color: var(--red); color: var(--red); }
+@media (min-width: 1000px) { .mini-btns { max-width: 420px; } }
+@media (max-width: 480px) { .top-title { letter-spacing: .03em; font-size: 11.5px; overflow: hidden; } .top-row { gap: 6px; } .usage-btn, .howto-btn { width: 34px; } .refresh { width: 38px; } }

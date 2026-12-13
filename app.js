@@ -1075,7 +1075,7 @@
   }
   function canCountMissing() { return !!(D && D.pms && D.pms.length); }
   function countMissingBtn() {
-    return canCountMissing() ? '<button class="mini-btn" data-act="countMissing">🏷️ Count missing</button>' : '';
+    return canCountMissing() ? '<button class="mini-btn" data-act="countMissing">🏷️ Inlet count missing</button>' : '';
   }
   // Mark 12/12: the two rarely-used reports sit side by side as small buttons under the big ones
   // Mark 12/12: one small "Report a problem" button. Newberrytown: pick Count missing or Damaged piece. Strinestown: Damaged piece only
@@ -1089,7 +1089,7 @@
     if (!countHere()) { formDamage(); return; }
     if (!(D && D.yardDamage)) { formCountMissing(); return; }
     openSheet('<h3>Report a problem</h3><div class="sub">' + PLANTS[hereNow()] + '</div><div class="pick-two">' +
-      '<button type="button" class="btn btn-outline big-report" data-act="countMissing">\ud83c\udff7\ufe0f Count missing on a sticker</button>' +
+      '<button type="button" class="btn btn-outline big-report" data-act="countMissing">\ud83c\udff7\ufe0f Inlet count missing on sticker</button>' +
       '<button type="button" class="btn btn-outline big-report" data-act="damage">\u26a0 Damaged piece in the yard</button></div>', function () { return null; });
     $('#saveBtn').hidden = true;
   }
@@ -1114,7 +1114,7 @@
   }
   function formCountMissing() {
     var pl = 'NBT'; // Count missing is Newberrytown only for now (Mark 12/12)
-    openSheet('<h3>Count missing on a sticker</h3><div class="sub">' + PLANTS[pl] + '. The PM you pick gets an email with your photo. When they send the count, it pops up here.</div>' +
+    openSheet('<h3>Inlet count missing on sticker</h3><div class="sub">' + PLANTS[pl] + '. The PM you pick gets an email with your photo. When they send the count, it pops up here.</div>' +
       '<div class="field"><label>Photo of the sticker</label><div class="photo-pick"><div id="photoPrevs" class="prevs"></div>' +
       '<label class="btn btn-red" style="margin:0">📷 Take photo<input type="file" accept="image/*" capture="environment" data-photo hidden></label></div></div>' +
       '<div class="field"><label>Which PM?</label><div class="pm-pick">' + D.pms.map(function (n) {
@@ -1512,7 +1512,7 @@
     var h = '<div class="sub">Incoming deliveries · ' + PLANTS[plant] + '</div>';
     h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' +
       // Receive only (forklift drivers, Mark 12/4): they mark things in but don't add to the waiting list
-      (D.sections && D.sections.add === false ? '' : '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ Expecting a delivery<span class="btn-sub">Placed an order? Add it here</span></button>') +
+      (D.sections && D.sections.add === false ? '' : '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ Placed an order?<span class="btn-sub">Expecting a delivery? Add it here</span></button>') +
       miniBtns() + countAskList();
     var all = delsHere(), q = delSearch.trim().toLowerCase();
     h += '<input id="delSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search deliveries…" value="' + esc(delSearch) + '" autocomplete="off">';

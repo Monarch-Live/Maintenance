@@ -986,7 +986,7 @@
   // How-to video (Mark 12/12): Users "How-to video" Full (managers) / Short (forklift drivers, office) / None plays on the first open;
   // the ▶ button at the top plays it again any time. Owners can pick either one.
   var VIDEOS = { full: { src: 'video/how-to-full.mp4', poster: 'video/how-to-full.jpg', len: 'about 5 minutes', name: 'Full how-to' },
-                 short: { src: 'video/how-to-short.mp4', poster: 'video/how-to-short.jpg', len: 'about 2½ minutes', name: 'Quick start' } };
+                 short: { src: 'video/how-to-short.mp4', poster: 'video/how-to-short.jpg', len: 'about 3 minutes', name: 'Quick start' } };
   function myVideo() { var k = D && D.user.video; return k === 'full' || k === 'short' ? k : (D && D.sections && D.sections.maint !== false ? 'full' : 'short'); }
   function showVideo(kind, first) {
     if (vidOpen) return;

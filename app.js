@@ -2759,13 +2759,13 @@
       if (r.off) return '<i class="roff">Off</i>';
       if (!r.stops.length) return '<span class="rdash">—</span>';
       return r.stops.map(function (st) {
-        return '<div class="bstop"><div class="bjob">' + (st.cod ? '<span class="cod">COD</span> ' : '') + esc(st.job || '(no job name)') + (/^(1\/2|½)$/.test(st.size) ? ' <span class="rchip half sm">½</span>' : '') + '</div>' +
-          '<div class="bmeta">' + [st.town, st.contractor, st.material, st.rep ? 'Rep ' + st.rep : ''].filter(Boolean).map(esc).join(' · ') + '</div></div>';
+        return '<div class="bstop"><div class="bjob">' + (st.cod ? '<span class="cod">COD</span> ' : '') + esc(st.job || st.town || st.contractor || 'No job name') + (/^(1\/2|½)$/.test(st.size) ? ' <span class="rchip half sm">½</span>' : '') + '</div>' +
+          '<div class="bmeta">' + [st.job ? st.town : '', st.contractor, st.material, st.rep ? 'Rep ' + st.rep : ''].filter(Boolean).map(esc).join(' · ') + '</div></div>';
       }).join('');
     };
     h += '<div class="rboard" style="--runs:' + cols.length + '"><div class="rrow rhead"><span>Driver</span><span>Truck</span>' + cols.map(function (n) { return '<span>Run ' + n + '</span>'; }).join('') + '</div>' +
       d.drivers.map(function (dr) {
-        return '<div class="rrow' + (dr.outside ? ' outside' : '') + '"><span class="bname">' + esc(dr.name) + (dr.outside ? ' <span class="pill tan">Outside</span>' : '') + '</span><span class="btruck">' + esc(dr.truck || '') + '</span>' +
+        return '<div class="rrow' + (dr.outside ? ' outside' : '') + '"><div class="bhead"><span class="bname">' + esc(dr.name) + (dr.outside ? ' <span class="pill tan">Outside</span>' : '') + '</span><span class="btruck">' + esc(dr.truck || '') + '</span></div>' +
           cols.map(function (n) { return '<span class="brun"><em>Run ' + n + '</em>' + cell(dr, n) + '</span>'; }).join('') + '</div>';
       }).join('') + '</div>';
     return h + runsFoot();

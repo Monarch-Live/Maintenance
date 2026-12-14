@@ -214,6 +214,7 @@
       if (hit) { plant = hit.plant; tab = 'equipment'; stack = [{ kind: 'equip', id: hit.id }]; SCANNED = hit.id; }
       else setTimeout(function () { toast('That hoist sticker isn\u2019t on your plant list.', true); }, 300);
     }
+    if (!setData.runsOnce && d.sections && d.sections.runs && !d.user.owner && !QR) { setData.runsOnce = true; tab = 'runs'; stack = []; } // 5.7: drivers open on their runs
     var okTabs = tabsAllowed(); // a tab this person doesn't have: go to the first one they do (Inventory-only people land on Inventory)
     if (okTabs.length && okTabs.indexOf(tab) < 0) { tab = okTabs[0]; stack = []; }
     invBrand();
@@ -312,7 +313,7 @@
     $('#moreBtn').hidden = !moreTabs.length;
     $('#moreBtn').classList.toggle('on', moreTabs.indexOf(tab) >= 0);
     $('#badgeMore').textContent = moreTabs.reduce(function (n, t) { return n + (bdg[t] || 0); }, 0) || '';
-    $('#topTitle').textContent = !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' :
+    $('#topTitle').textContent = !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' :
       sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : 'Inventory';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
@@ -328,6 +329,7 @@
     else if (top && top.kind === 'hoists') html += hoistsPage();
     else if (top && top.kind === 'forms') html += formsPage();
     else if (top && top.kind === 'usage') html += usagePage();
+    else if (tab === 'runs') html += runsPage();
     else if (tab === 'todo') html += todoPage();
     else if (tab === 'equipment') html += equipmentPage();
     else if (tab === 'inventory') html += inventoryPage();
@@ -341,6 +343,7 @@
 
   function renderPlantToggle() {
     var el = $('#plantToggle');
+    if (tab === 'runs' && !stack.length) { el.hidden = true; return; } // truck runs cover both yards
     if (tab === 'stock' && !stack.length && D.stock && !D.user.contractor) { // Inventory: every yard, for everyone (like the old app)
       el.hidden = false;
       var ys = myYards(); if (ys.length < 2) { el.hidden = true; return; }
@@ -589,6 +592,23 @@
       return { w: 430, h: 324, g: g, slots: slots };
     })()
   };
+  // 5.7 (Mark 12/14): Reliance sees how far their inspection round is (a bar per plant, a check on each hoist logged)
+  function relDoneSet() { var o = {}; (D.relRounds || []).forEach(function (r) { r.done.forEach(function (id) { o[id] = 1; }); }); return o; }
+  function relBar(r) {
+    var n = r.done.length, pct = r.total ? Math.round(n * 100 / r.total) : 0, all = r.total && n >= r.total;
+    return '<div class="relbar"><div class="relbar-top"><b>' + esc(PLANTS[r.plant] || r.plant) + '</b><span>' + (all ? 'All done \u2713' : n + ' of ' + r.total + ' logged') + '</span></div>' +
+      '<div class="relbar-track"><div class="relbar-fill' + (all ? ' full' : '') + '" style="width:' + pct + '%"></div></div></div>';
+  }
+  function relBars(onlyPlant) {
+    var rs = (D.relRounds || []).filter(function (r) { return r.total && (!onlyPlant || r.plant === onlyPlant); });
+    if (!rs.length) return '';
+    return '<div class="relbars"><div class="relbars-h">Inspection round progress</div>' + rs.map(relBar).join('') + '</div>';
+  }
+  // Hoists that have the oil-the-guides / blow-out-the-rectifier tasks (the new EMH hoists)
+  function careHoist(id) {
+    if (D.careIds) return D.careIds.indexOf(id) >= 0;
+    return (D.rounds || []).some(function (r) { return /rope guide|cable guide|rectifier/i.test(r.name) && r.scope.some(function (h) { return h.id === id; }); });
+  }
   function hoistId(e) { return (String(e.name).match(/\bH-\w+/) || [e.id.replace(/^\w+-/, '')])[0]; }
   function hoistMap(hoists) {
     var m = MAPS[plant]; if (!m) return { svg: '', off: hoists };
@@ -598,6 +618,7 @@
       if (m.slots.some(function (s) { return s.pos === k; })) (at[k] = at[k] || []).push(e); else off.push(e);
     });
     var fill = { red: '#C8102E', amber: '#D98A00', '': '#2E7D4F' };
+    var rel = D.user.contractor && (D.relRounds || []).length ? relDoneSet() : null; // Reliance: green + check = logged this round
     var g = m.g;
     m.slots.forEach(function (s) {
       var list = at[s.pos] || [];
@@ -609,8 +630,9 @@
       list.forEach(function (e, i) {
         var x = s.x + i * 8, y = s.y + i * 8;
         g += '<g class="hmap-h" data-act="openEquip" data-id="' + esc(e.id) + '"><title>' + esc(label(e)) + '</title>' +
-          '<rect x="' + (x - 17) + '" y="' + (y - 10) + '" width="34" height="20" rx="4" fill="' + fill[equipStatus(e.id)] + '" stroke="#1E1E1E" stroke-width="1.2"/>' +
-          '<text x="' + x + '" y="' + (y + 4) + '" font-size="10.5" font-weight="800" fill="#fff" text-anchor="middle">' + esc(hoistId(e)) + '</text></g>';
+          '<rect x="' + (x - 17) + '" y="' + (y - 10) + '" width="34" height="20" rx="4" fill="' + (rel ? (rel[e.id] ? '#2E7D4F' : '#77706A') : fill[equipStatus(e.id)]) + '" stroke="#1E1E1E" stroke-width="1.2"/>' +
+          '<text x="' + x + '" y="' + (y + 4) + '" font-size="10.5" font-weight="800" fill="#fff" text-anchor="middle">' + esc(hoistId(e)) + '</text>' +
+          (rel && rel[e.id] ? '<circle cx="' + (x + 16) + '" cy="' + (y - 9) + '" r="6.5" fill="#fff" stroke="#2E7D4F" stroke-width="1.5"/><text x="' + (x + 16) + '" y="' + (y - 6) + '" font-size="9" font-weight="900" fill="#2E7D4F" text-anchor="middle">\u2713</text>' : '') + '</g>';
       });
     });
     return { svg: '<div class="hmap"><svg viewBox="0 0 ' + m.w + ' ' + m.h + '" role="img" aria-label="Hoist map">' + g + '</svg></div>', off: off };
@@ -620,8 +642,9 @@
     var hoists = all.filter(isHoist).sort(byLabel), general = all.filter(function (e) { return !isHoist(e); });
     var hm = hoistMap(hoists);
     var h = (D.user.contractor ? '' : '<button class="back" data-act="back">‹ Back</button>') + '<h1 class="detail-h">Hoists · ' + PLANTS[plant] + '</h1>';
-    if (D.user.contractor) h += '<div class="sub">Tap a hoist to see its history and log service. Tip: the sticker on each hoist opens its page directly.</div>';
-    h += hm.svg + (D.user.contractor ? '' : '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>OK</span><span><i style="background:#D98A00"></i>Due soon</span>' +
+    if (D.user.contractor) h += '<div class="sub">Tap a hoist to see its history and log service. Tip: the sticker on each hoist opens its page directly.</div>' + relBars();
+    var relKey = D.user.contractor && (D.relRounds || []).length;
+    h += hm.svg + (relKey ? '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>\u2713 Logged this round</span><span><i style="background:#77706A"></i>Not logged yet</span></div>' : D.user.contractor ? '' : '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>OK</span><span><i style="background:#D98A00"></i>Due soon</span>' +
       '<span><i style="background:#C8102E"></i>Overdue or open problem</span><span><i class="hk-empty"></i>Empty spot</span></div>');
     if (hm.off.length) h += '<div class="sub" style="margin-top:6px">Not on the map (position not set or not a known spot): ' + hm.off.map(function (e) { return esc(hoistId(e)); }).join(', ') + '. Open it and tap “Hoist moved?” to set its spot.</div>';
     if (general.length && !D.user.contractor) h += '<div class="group-h">All hoists</div><div class="card">' + general.map(equipRow).join('') + '</div>';
@@ -705,8 +728,9 @@
   function equipRow(e) {
     var st = equipStatus(e.id);
     var meta = (isHoist(e) ? [e.position, e.model] : [e.position, e.location, e.model]).filter(Boolean).join(' · ');
-    return '<button class="row" data-act="openEquip" data-id="' + esc(e.id) + '"><span class="dot ' + st + '"></span><span class="main">' +
-      '<div class="title">' + esc(label(e)) + '</div>' + (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') + '</span><span class="chev">›</span></button>';
+    var logged = D.user.contractor && (D.relRounds || []).length ? (relDoneSet()[e.id] ? 1 : -1) : 0;
+    return '<button class="row" data-act="openEquip" data-id="' + esc(e.id) + '"><span class="dot ' + (logged ? (logged > 0 ? 'green' : '') : st) + '"></span><span class="main">' +
+      '<div class="title">' + esc(label(e)) + (logged > 0 ? ' <span class="logged">\u2713 Logged</span>' : '') + '</div>' + (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') + '</span><span class="chev">›</span></button>';
   }
 
   function thumbUrl(link) {
@@ -907,6 +931,7 @@
     var h = '';
     var facts = [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial], ['Purchased', boughtText(e.bought)]].filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
+    if ((D.relRounds || []).length) h += (relDoneSet()[e.id] ? '<div class="logged-box">\u2713 Logged in this inspection round</div>' : '') + relBars(e.plant);
     h += '<button class="btn btn-red btn-block big-report" style="margin-top:14px" data-act="service" data-equip="' + esc(e.id) + '">+ Log service on this hoist</button>';
     var docs = D.docs.filter(function (d) { return d.equip === e.id; });
     if (docs.length) h += '<h2>Documents</h2><div class="card">' + docs.map(function (d) {
@@ -925,13 +950,13 @@
       '<div class="field"><label>Your name</label><input type="text" name="by" value="' + esc(who) + '" autocomplete="name"></div>' +
       '<div class="field"><label>Type of visit</label><select name="visit">' + VISIT_TYPES.map(function (v) { return '<option>' + esc(v) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label>Date</label><input type="date" name="date" value="' + D.today + '" max="' + D.today + '"></div>' +
-      '<div class="field"><label>What was done?</label><textarea name="text" placeholder="Example: Semi-annual inspection, adjusted brake, all OK"></textarea></div>' +
+      '<div class="field"><label>What was done? <span class="hint">(optional on an inspection with no issues)</span></label><textarea name="text" placeholder="Example: Semi-annual inspection, adjusted brake, all OK"></textarea></div>' +
       '<div class="field"><label>Parts replaced <span class="hint">(optional)</span></label><input type="text" name="parts" placeholder="Example: pendant, wire rope"></div>' +
-      '<label class="chk"><input type="checkbox" name="care"> Also oiled the cable guides and blew out the rectifier <span class="hint">(a semi-annual inspection already includes this)</span></label>' +
+      (careHoist(equip) ? '<label class="chk"><input type="checkbox" name="care"> Also oiled the cable guides and blew out the rectifier <span class="hint">(a semi-annual inspection already includes this)</span></label>' : '') +
       '<label class="chk"><input type="checkbox" name="attention"> Needs attention: Monarch should look at this</label>' +
       photoField(), function (v) {
         if (!v.by) throw new Error('Type your name.');
-        if (!v.text) throw new Error('Say what was done.');
+        if (!v.text && !/inspection/i.test(v.visit || '')) throw new Error('Say what was done.'); // 5.7: optional on an inspection (Mark 12/14)
         store('monarch_tech', v.by);
         return api('addNote', { equip: equip, by: v.by, date: v.date, text: v.text, parts: v.parts, visit: v.visit, care: !!v.care, attention: !!v.attention, photo: pendingPhotos[0], photos: pendingPhotos });
       });
@@ -2572,13 +2597,13 @@
   }, 30000);
 
   // ---- bottom bar: up to 5 buttons. With more sections than that, the last one is "More" (Mark 12/9).
-  var TAB_ORDER = ['todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock'];
-  var TAB_NAMES = { todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory' };
+  var TAB_ORDER = ['runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock'];
+  var TAB_NAMES = { runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory' };
   var BAR_MAX = 5;
   function tabsAllowed() {
     var s = (D && D.sections) || { maint: true };
     if (D && D.user && D.user.contractor) return [];
-    return TAB_ORDER.filter(function (t) { return t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : s.maint !== false; });
+    return TAB_ORDER.filter(function (t) { return t === 'runs' ? !!s.runs : t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : s.maint !== false; });
   }
   function barPick() { var p = null; try { p = JSON.parse(store('monarch_bar') || 'null'); } catch (e) { p = null; } return Array.isArray(p) ? p : ['todo', 'inventory', 'deliveries', 'stock']; }
   // PC screens (Mark 12/9): a side menu down the left instead of the bottom bar, with room for every tab, so no "More".
@@ -2640,6 +2665,99 @@
     }
   }
 
+  // ------------------------------------------------------------ truck runs (5.7, Mark 12/12-12/14)
+  // Read live from the office truck schedule. Drivers: their own runs, today and the next day. Owners: every driver.
+  var RUNS = null, runsBusy = false, runsErr = '', runsAt = 0, runsDay = 'today';
+  function loadRuns(force) {
+    if (runsBusy) return;
+    runsBusy = true; runsErr = ''; if (force) RUNS = null; if (tab === 'runs') render();
+    api('truckRuns', force ? { force: 1 } : {}).then(function (res) {
+      RUNS = res; runsAt = Date.now(); runsBusy = false; if (tab === 'runs') render();
+    }).catch(function (e) {
+      runsBusy = false; runsErr = friendlyErr(e); if (tab === 'runs') render();
+    });
+  }
+  function mmdd(ymd) { var p = String(ymd).split('-'); return p.length === 3 ? +p[1] + '-' + +p[2] : ymd; }
+  function dayName(ymd) { var p = String(ymd).split('-'); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()]; }
+  function runsDayTitle(d) {
+    var tomorrow = d.key === 'next' && RUNS.days[0] && Math.round((Date.parse(d.date) - Date.parse(RUNS.days[0].date)) / 86400000) === 1;
+    return d.key === 'today' ? 'Today' : tomorrow ? 'Tomorrow' : ({ Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' })[dayName(d.date)];
+  }
+  var RUNS_NOTE = '<div class="runs-note"><b>Important Note:</b> Deliveries are subject to change until the tickets are in your bin.</div>';
+  function sizeChip(sz) {
+    if (/^full$/i.test(sz)) return '<span class="rchip">Full load</span>';
+    if (/^(1\/2|½|half)$/i.test(sz)) return '<span class="rchip half">½ load</span>';
+    return sz ? '<span class="rchip">' + esc(sz) + '</span>' : '';
+  }
+  function mapUrl(st) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(st.town + ', PA'); }
+  function stopHtml(st, i, n) {
+    return '<div class="rstop">' + (n > 1 ? '<div class="rstop-n">Stop ' + (i + 1) + ' of ' + n + '</div>' : '') +
+      '<div class="rjob">' + esc(st.job || '(no job name)') + '</div>' +
+      '<div class="rcon">' + (st.cod ? '<span class="cod">COD</span> ' : '') + esc(st.contractor || '') + '</div>' +
+      (st.town ? '<div class="rtown"><span>' + esc(st.town) + '</span><a class="btn btn-red rmap" href="' + mapUrl(st) + '" target="_blank" rel="noopener">↗ Map</a></div>' : '') +
+      '<div class="rchips">' + (st.material ? '<span class="rchip mat">' + esc(st.material) + '</span>' : '') + sizeChip(st.size) + (st.rep ? '<span class="rchip rep">Rep ' + esc(st.rep) + '</span>' : '') + '</div>' +
+      (st.cod ? '<div class="rcod">COD: collect payment at delivery</div>' : '') + '</div>';
+  }
+  function runCard(d, r) {
+    var h = '<div class="rcard"><div class="rcard-h"><span class="rnum">Run ' + r.n + '</span>' + (d.truck ? '<span class="rtruck">Truck ' + esc(d.truck) + '</span>' : '') + '</div>';
+    if (r.off) h += '<div class="rstop rempty">Off</div>';
+    else if (!r.stops.length) h += '<div class="rstop rempty">Nothing on this run yet</div>';
+    else h += r.stops.map(function (st, i) { return stopHtml(st, i, r.stops.length); }).join('');
+    return h + '</div>';
+  }
+  function runsFoot() {
+    return '<div class="sub runs-foot">From the office truck schedule' + (RUNS && RUNS.updated ? ' · updated ' + esc(RUNS.updated) : '') +
+      ' · <button class="link" data-act="runsRefresh">Refresh</button></div>';
+  }
+  function runsPage() {
+    if (!RUNS && !runsBusy && !runsErr) setTimeout(function () { loadRuns(false); }, 0);
+    else if (RUNS && !runsBusy && Date.now() - runsAt > 10 * 60000) setTimeout(function () { loadRuns(false); }, 0);
+    if (!RUNS) return runsErr ? '<div class="notice"><p>' + esc(runsErr) + '</p><button class="btn btn-red btn-block" data-act="runsRefresh">Try again</button></div>'
+      : '<div class="sub" style="margin-top:24px;text-align:center">Reading the truck schedule…</div>';
+    return RUNS.all ? runsBoard() : runsMine();
+  }
+  // A driver's own runs: today, then the next day (with the note above it)
+  function runsMine() {
+    var h = '<div class="sub">Hi ' + esc(String(D.user.name || '').split(' ')[0]) + ' · your truck runs</div>';
+    RUNS.days.forEach(function (d) {
+      var me = d.drivers[0], runs = me ? me.runs : [], live = runs.filter(function (r) { return !r.off && r.stops.length; }).length;
+      h += '<h2 class="runs-day">' + runsDayTitle(d) + ' <span>' + dayName(d.date) + ' ' + mmdd(d.date) + (live ? ' · ' + live + ' run' + (live === 1 ? '' : 's') : '') + '</span></h2>';
+      if (d.key === 'next') h += RUNS_NOTE;
+      if (!d.found) h += '<div class="rcard rnone">' + (d.key === 'today' ? 'No truck schedule for today' : 'Not on the schedule yet') + '</div>';
+      else if (!me || !runs.length) h += '<div class="rcard rnone">No runs for you on the schedule</div>';
+      else if (me.off) h += '<div class="rcard rnone">Off</div>';
+      else h += runs.map(function (r) { return runCard(me, r); }).join('');
+    });
+    return h + runsFoot();
+  }
+  // Owners: every driver for the day, Run 1 / Run 2 side by side (a card per driver on a phone)
+  function runsBoard() {
+    var d = RUNS.days.filter(function (x) { return x.key === runsDay; })[0] || RUNS.days[0];
+    var h = '<div class="runs-toggle">' + RUNS.days.map(function (x) {
+      return '<button data-act="runsDay" data-id="' + x.key + '" class="' + (x === d ? 'on' : '') + '"><b>' + runsDayTitle(x) + '</b><span>' + dayName(x.date) + ' ' + mmdd(x.date) + '</span></button>';
+    }).join('') + '</div>' + RUNS_NOTE;
+    h += '<div class="sub">You see every driver. ' + (RUNS.driversOn ? 'Drivers see only their own runs.' : 'Drivers don\u2019t see this yet (Settings: Truck runs for drivers = NO).') + '</div>';
+    if (!d.found) return h + '<div class="rcard rnone">Not on the schedule yet</div>' + runsFoot();
+    var most = d.drivers.reduce(function (m, x) { return Math.max(m, x.runs.reduce(function (k, r) { return Math.max(k, r.n); }, 0)); }, 1);
+    var cols = []; for (var i = 1; i <= most; i++) cols.push(i);
+    var cell = function (dr, n) {
+      var r = dr.runs.filter(function (x) { return x.n === n; })[0];
+      if (!r) return '<span class="rdash">—</span>';
+      if (r.off) return '<i class="roff">Off</i>';
+      if (!r.stops.length) return '<span class="rdash">—</span>';
+      return r.stops.map(function (st) {
+        return '<div class="bstop"><div class="bjob">' + (st.cod ? '<span class="cod">COD</span> ' : '') + esc(st.job || '(no job name)') + (/^(1\/2|½)$/.test(st.size) ? ' <span class="rchip half sm">½</span>' : '') + '</div>' +
+          '<div class="bmeta">' + [st.town, st.contractor, st.material, st.rep ? 'Rep ' + st.rep : ''].filter(Boolean).map(esc).join(' · ') + '</div></div>';
+      }).join('');
+    };
+    h += '<div class="rboard" style="--runs:' + cols.length + '"><div class="rrow rhead"><span>Driver</span><span>Truck</span>' + cols.map(function (n) { return '<span>Run ' + n + '</span>'; }).join('') + '</div>' +
+      d.drivers.map(function (dr) {
+        return '<div class="rrow' + (dr.outside ? ' outside' : '') + '"><span class="bname">' + esc(dr.name) + (dr.outside ? ' <span class="pill tan">Outside</span>' : '') + '</span><span class="btruck">' + esc(dr.truck || '') + '</span>' +
+          cols.map(function (n) { return '<span class="brun"><em>Run ' + n + '</em>' + cell(dr, n) + '</span>'; }).join('') + '</div>';
+      }).join('') + '</div>';
+    return h + runsFoot();
+  }
+
   // ------------------------------------------------------------ events
   function go(kind, id) { stack.push({ kind: kind, id: id }); render(); window.scrollTo(0, 0); }
 
@@ -2692,6 +2810,8 @@
       case 'vNext': viewer.i = (viewer.i + 1) % viewer.links.length; showViewerImg(); break;
       case 'rmPhoto': pendingPhotos.splice(+el.dataset.i, 1); renderPrevs(); break;
       case 'back': stack.pop(); render(); break;
+      case 'runsDay': runsDay = id; render(); break;
+      case 'runsRefresh': loadRuns(true); break;
       case 'toggleLater': showLater = !showLater; render(); break;
       case 'mine': mineOnly = id === '1'; store('monarch_mine', mineOnly ? '1' : '0'); render(); break;
       case 'openEquip': if (equipById(id)) go('equip', id); break;

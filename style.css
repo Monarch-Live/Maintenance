@@ -454,3 +454,67 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .btn .btn-sub { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 1px; }
 .mini-btns .mini-btn { flex: 0 1 auto; min-width: 50%; margin: 0 auto; }
 .pick-two { display: grid; gap: 10px; margin-top: 12px; }
+
+/* 5.7 Reliance inspection round progress (Mark 12/14) */
+.relbars { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin: 12px 0; }
+.relbars-h { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tan); margin-bottom: 6px; }
+.relbar { margin-top: 8px; }
+.relbar-top { display: flex; justify-content: space-between; font-size: 15px; margin-bottom: 5px; }
+.relbar-top span { color: var(--muted); font-weight: 600; }
+.relbar-track { height: 14px; background: #ECE6DE; border-radius: 7px; overflow: hidden; }
+.relbar-fill { height: 100%; background: var(--green); border-radius: 7px; min-width: 0; transition: width .4s; }
+.relbar-fill.full { background: var(--green); }
+.logged { font-size: 12px; font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: 6px; padding: 1px 6px; margin-left: 4px; white-space: nowrap; }
+.logged-box { margin-top: 12px; background: var(--green-soft); color: var(--green); font-weight: 700; border-radius: 10px; padding: 10px 12px; }
+
+/* 5.7 Truck runs (Mark 12/12-12/14) */
+.runs-day { margin: 22px 0 10px; font-size: 24px; }
+.runs-day span { font-size: 16px; font-weight: 500; color: var(--muted); }
+.runs-note { background: var(--amber-soft); border: 1px solid #E8C77A; color: #7A4A00; border-radius: var(--radius); padding: 10px 14px; margin: 8px 0 10px; font-size: 15px; }
+.runs-note b { color: #6A3D00; }
+.rcard { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 12px; overflow: hidden; }
+.rcard.rnone { padding: 18px; text-align: center; color: var(--muted); border-style: dashed; }
+.rcard-h { background: var(--tan-soft); padding: 10px 14px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.rnum { background: var(--red); color: #fff; font-weight: 800; border-radius: 8px; padding: 3px 10px; }
+.rtruck { font-weight: 700; font-size: 17px; }
+.rstop { padding: 12px 14px; border-top: 1px solid var(--line); }
+.rcard-h + .rstop { border-top: 0; }
+.rstop.rempty { color: var(--muted); font-style: italic; }
+.rstop-n { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tan); }
+.rjob { font-size: 18px; font-weight: 800; margin-top: 2px; }
+.rcon { color: var(--muted); margin-top: 2px; }
+.cod { display: inline-block; background: var(--red); color: #fff; font-size: 12px; font-weight: 800; border-radius: 5px; padding: 1px 6px; vertical-align: 1px; }
+.rtown { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 8px 8px 12px; margin-top: 10px; font-size: 16px; }
+.rmap { padding: 7px 14px; font-size: 15px; text-decoration: none; }
+.rchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.rchip { display: inline-block; border: 1px solid var(--line); background: var(--tan-soft); border-radius: 8px; padding: 3px 9px; font-size: 14px; font-weight: 700; }
+.rchip.half { background: var(--amber-soft); color: var(--amber); border-color: #F0D9A8; }
+.rchip.rep { background: #fff; color: var(--muted); font-weight: 600; }
+.rchip.sm { font-size: 11px; padding: 0 5px; }
+.rcod { margin-top: 10px; background: var(--red-soft); color: var(--red-dark); border-left: 4px solid var(--red); border-radius: 6px; padding: 7px 10px; font-weight: 700; }
+.runs-foot { margin-top: 14px; }
+.runs-foot .link { padding: 0; font-size: inherit; }
+.runs-toggle { display: flex; gap: 8px; margin: 6px 0 10px; }
+.runs-toggle button { flex: 1; max-width: 180px; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; align-items: center; font: inherit; cursor: pointer; }
+.runs-toggle button span { font-size: 12px; color: var(--muted); }
+.runs-toggle button.on { background: var(--red); color: #fff; border-color: var(--red); }
+.runs-toggle button.on span { color: #fff; }
+.rboard { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.rrow { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.rrow.rhead { display: none; }
+.rrow.outside { background: #FBF8F3; }
+.bname { font-weight: 800; }
+.btruck::before { content: 'Truck '; color: var(--muted); }
+.btruck:empty { display: none; }
+.brun em { display: block; font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tan); }
+.bstop + .bstop { margin-top: 6px; }
+.bjob { font-weight: 700; }
+.bmeta { font-size: 13px; color: var(--muted); }
+.roff, .rdash { color: var(--muted); }
+@media (min-width: 760px) {
+  .rrow { grid-template-columns: 120px 60px repeat(var(--runs), 1fr); gap: 12px; align-items: start; }
+  .rrow.rhead { display: grid; background: var(--bg); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tan); border-top: 0; }
+  .btruck::before { content: ''; }
+  .btruck:empty { display: block; }
+  .brun em { display: none; }
+}

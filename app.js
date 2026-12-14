@@ -593,6 +593,9 @@
     })()
   };
   // 5.7 (Mark 12/14): Reliance sees how far their inspection round is (a bar per plant, a check on each hoist logged)
+  // 5.8 (Mark 12/14): Reliance normally sees the map like we do (red = open problem); "Start inspection" switches to the round view
+  var relMode = (function () { try { return localStorage.getItem('monarch_relmode') === '1'; } catch (e) { return false; } })();
+  function relOn(p) { return !!(D.user.contractor && relMode && (D.relRounds || []).some(function (r) { return r.total && (!p || r.plant === p); })); }
   function relDoneSet() { var o = {}; (D.relRounds || []).forEach(function (r) { r.done.forEach(function (id) { o[id] = 1; }); }); return o; }
   function relBar(r) {
     var n = r.done.length, pct = r.total ? Math.round(n * 100 / r.total) : 0, all = r.total && n >= r.total;
@@ -618,7 +621,7 @@
       if (m.slots.some(function (s) { return s.pos === k; })) (at[k] = at[k] || []).push(e); else off.push(e);
     });
     var fill = { red: '#C8102E', amber: '#D98A00', '': '#2E7D4F' };
-    var rel = D.user.contractor && (D.relRounds || []).length ? relDoneSet() : null; // Reliance: green + check = logged this round
+    var rel = relOn(plant) ? relDoneSet() : null; // Reliance: green + check = logged this round
     var g = m.g;
     m.slots.forEach(function (s) {
       var list = at[s.pos] || [];
@@ -642,9 +645,13 @@
     var hoists = all.filter(isHoist).sort(byLabel), general = all.filter(function (e) { return !isHoist(e); });
     var hm = hoistMap(hoists);
     var h = (D.user.contractor ? '' : '<button class="back" data-act="back">‹ Back</button>') + '<h1 class="detail-h">Hoists · ' + PLANTS[plant] + '</h1>';
-    if (D.user.contractor) h += '<div class="sub">Tap a hoist to see its history and log service. Tip: the sticker on each hoist opens its page directly.</div>' + relBars();
-    var relKey = D.user.contractor && (D.relRounds || []).length;
-    h += hm.svg + (relKey ? '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>\u2713 Logged this round</span><span><i style="background:#77706A"></i>Not logged yet</span></div>' : D.user.contractor ? '' : '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>OK</span><span><i style="background:#D98A00"></i>Due soon</span>' +
+    var relKey = relOn(plant);
+    if (D.user.contractor) {
+      h += '<div class="sub">Tap a hoist to see its history and log service. Tip: the sticker on each hoist opens its page directly.</div>';
+      if (relKey) h += relBars(plant) + '<button class="btn btn-plain btn-block" data-act="relMode" data-on="0">Done \u2013 back to normal view</button>';
+      else if ((D.relRounds || []).some(function (r) { return r.total && r.plant === plant; })) h += '<button class="btn btn-red btn-block relstart" data-act="relMode" data-on="1">\u25B6 Start inspection</button>';
+    }
+    h += hm.svg + (relKey ? '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>\u2713 Logged this round</span><span><i style="background:#77706A"></i>Not logged yet</span></div>' : D.user.contractor ? '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>OK</span><span><i style="background:#C8102E"></i>Open problem</span><span><i class="hk-empty"></i>Empty spot</span></div>' : '<div class="hmap-key"><span><i style="background:#2E7D4F"></i>OK</span><span><i style="background:#D98A00"></i>Due soon</span>' +
       '<span><i style="background:#C8102E"></i>Overdue or open problem</span><span><i class="hk-empty"></i>Empty spot</span></div>');
     if (hm.off.length) h += '<div class="sub" style="margin-top:6px">Not on the map (position not set or not a known spot): ' + hm.off.map(function (e) { return esc(hoistId(e)); }).join(', ') + '. Open it and tap “Hoist moved?” to set its spot.</div>';
     if (general.length && !D.user.contractor) h += '<div class="group-h">All hoists</div><div class="card">' + general.map(equipRow).join('') + '</div>';
@@ -728,7 +735,7 @@
   function equipRow(e) {
     var st = equipStatus(e.id);
     var meta = (isHoist(e) ? [e.position, e.model] : [e.position, e.location, e.model]).filter(Boolean).join(' · ');
-    var logged = D.user.contractor && (D.relRounds || []).length ? (relDoneSet()[e.id] ? 1 : -1) : 0;
+    var logged = relOn(e.plant) ? (relDoneSet()[e.id] ? 1 : -1) : 0;
     return '<button class="row" data-act="openEquip" data-id="' + esc(e.id) + '"><span class="dot ' + (logged ? (logged > 0 ? 'green' : '') : st) + '"></span><span class="main">' +
       '<div class="title">' + esc(label(e)) + (logged > 0 ? ' <span class="logged">\u2713 Logged</span>' : '') + '</div>' + (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') + '</span><span class="chev">›</span></button>';
   }
@@ -931,7 +938,13 @@
     var h = '';
     var facts = [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial], ['Purchased', boughtText(e.bought)]].filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
-    if ((D.relRounds || []).length) h += (relDoneSet()[e.id] ? '<div class="logged-box">\u2713 Logged in this inspection round</div>' : '') + relBars(e.plant);
+    var open = D.issues.filter(function (x) { return x.equip === e.id && x.status !== 'Closed'; });
+    if (open.length) h += '<h2 class="red">Open problems</h2><div class="card">' + open.map(function (x) {
+      var age = isYmd(x.reported) ? days(x.reported, D.today) : 0, ph = String(x.photo || '').split(/\s+/).filter(Boolean)[0];
+      return '<div class="row"><span class="dot red"></span><span class="main"><div class="title">' + esc(x.problem) + '</div><div class="meta">Reported ' +
+        (age === 0 ? 'today' : age + (age === 1 ? ' day' : ' days') + ' ago') + (ph ? ' · <a href="' + esc(ph) + '" target="_blank" rel="noopener">Photo</a>' : '') + '</div></span></div>';
+    }).join('') + '</div>';
+    if (relOn(e.plant)) h += (relDoneSet()[e.id] ? '<div class="logged-box">\u2713 Logged in this inspection round</div>' : '') + relBars(e.plant);
     h += '<button class="btn btn-red btn-block big-report" style="margin-top:14px" data-act="service" data-equip="' + esc(e.id) + '">+ Log service on this hoist</button>';
     var docs = D.docs.filter(function (d) { return d.equip === e.id; });
     if (docs.length) h += '<h2>Documents</h2><div class="card">' + docs.map(function (d) {
@@ -2844,6 +2857,7 @@
       case 'addTask': formAddTask(eq); break;
       case 'note': formNote(eq); break;
       case 'service': formService(eq); break;
+      case 'relMode': relMode = el.getAttribute('data-on') === '1'; store('monarch_relmode', relMode ? '1' : '0'); window.scrollTo(0, 0); render(); break;
       case 'labels': location.href = 'labels.html?plant=' + plant; break;
       case 'addDoc': formDoc(eq); break;
       case 'logWear': formWear(eq); break;

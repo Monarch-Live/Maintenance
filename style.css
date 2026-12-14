@@ -518,3 +518,6 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
   .btruck:empty { display: block; }
   .brun em { display: none; }
 }
+/* 5.8: Reliance "Start inspection" / bars stay as wide as the map on a PC */
+.relstart { margin: 12px 0 0; }
+@media (min-width: 1000px) { .relbars, .contractor .btn-block[data-act="relMode"] { max-width: 760px; } }

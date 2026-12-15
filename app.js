@@ -2686,6 +2686,9 @@
     runsBusy = true; runsErr = ''; if (force) RUNS = null; if (tab === 'runs') render();
     api('truckRuns', force ? { force: 1 } : {}).then(function (res) {
       RUNS = res; runsAt = Date.now(); runsBusy = false; if (tab === 'runs') render();
+      if (res && res.all) api('truckMiles', {}).then(function (m) { // 5.9: estimated miles fill in a moment later
+        if (RUNS === res && m && m.miles) { RUNS.miles = m.miles; if (tab === 'runs') render(); }
+      }).catch(function () {});
     }).catch(function (e) {
       runsBusy = false; runsErr = friendlyErr(e); if (tab === 'runs') render();
     });
@@ -2744,6 +2747,12 @@
     return h + runsFoot();
   }
   // Owners: every driver for the day, Run 1 / Run 2 side by side (a card per driver on a phone)
+  // 5.9 (Mark 12/15): estimated miles for the driver's day (yard > towns > yard, every run), from the server a moment after the runs
+  function runsMi(d, dr) {
+    var m = RUNS.miles && RUNS.miles[d.key] && RUNS.miles[d.key][dr.name];
+    if (!m) return '';
+    return '<span class="bmi" title="Estimated: yard to each town and back, every run">\u2248 ' + m.mi + ' mi' + (m.rough ? '+' : '') + '</span>';
+  }
   function runsBoard() {
     var d = RUNS.days.filter(function (x) { return x.key === runsDay; })[0] || RUNS.days[0];
     var h = '<div class="runs-toggle">' + RUNS.days.map(function (x) {
@@ -2765,7 +2774,7 @@
     };
     h += '<div class="rboard" style="--runs:' + cols.length + '"><div class="rrow rhead"><span>Driver</span><span>Truck</span>' + cols.map(function (n) { return '<span>Run ' + n + '</span>'; }).join('') + '</div>' +
       d.drivers.map(function (dr) {
-        return '<div class="rrow' + (dr.outside ? ' outside' : '') + '"><div class="bhead"><span class="bname">' + esc(dr.name) + (dr.outside ? ' <span class="pill tan">Outside</span>' : '') + '</span><span class="btruck">' + esc(dr.truck || '') + '</span></div>' +
+        return '<div class="rrow' + (dr.outside ? ' outside' : '') + '"><div class="bhead"><span class="bname">' + esc(dr.name) + (dr.outside ? ' <span class="pill tan">Outside</span>' : '') + runsMi(d, dr) + '</span><span class="btruck">' + esc(dr.truck || '') + '</span></div>' +
           cols.map(function (n) { return '<span class="brun"><em>Run ' + n + '</em>' + cell(dr, n) + '</span>'; }).join('') + '</div>';
       }).join('') + '</div>';
     return h + runsFoot();

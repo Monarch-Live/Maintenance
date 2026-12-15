@@ -508,6 +508,7 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .rrow.outside .bhead { background: #8A6D4B; }
 .bname { font-weight: 800; font-size: 21px; letter-spacing: .03em; }
 .bhead .pill { font-size: 11px; vertical-align: 3px; }
+.bmi { display: block; font-size: 13px; font-weight: 600; letter-spacing: 0; opacity: .8; margin-top: 1px; }
 .btruck { font-size: 14px; font-weight: 700; background: rgba(255,255,255,.16); border-radius: 999px; padding: 3px 11px; white-space: nowrap; }
 .btruck::before { content: 'Truck '; font-weight: 500; opacity: .8; }
 .btruck:empty { display: none; }
@@ -530,6 +531,7 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
   .rrow.rhead { display: grid; background: var(--bg); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tan); border-top: 0; }
   .btruck::before { content: ''; }
   .bname, .btruck { color: var(--ink); }
+  .bmi { color: var(--muted); font-size: 12px; opacity: 1; }
   .btruck:empty { display: block; }
   .brun em { display: none; }
 }

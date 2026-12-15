@@ -214,7 +214,7 @@
       if (hit) { plant = hit.plant; tab = 'equipment'; stack = [{ kind: 'equip', id: hit.id }]; SCANNED = hit.id; }
       else setTimeout(function () { toast('That hoist sticker isn\u2019t on your plant list.', true); }, 300);
     }
-    if (!setData.runsOnce && d.sections && d.sections.runs && !d.user.owner && !QR) { setData.runsOnce = true; tab = 'runs'; stack = []; } // 5.7: drivers open on their runs
+    if (!setData.runsOnce && d.sections && d.sections.runs === 'own' && !QR) { setData.runsOnce = true; tab = 'runs'; stack = []; } // 5.7: drivers open on their runs
     var okTabs = tabsAllowed(); // a tab this person doesn't have: go to the first one they do (Inventory-only people land on Inventory)
     if (okTabs.length && okTabs.indexOf(tab) < 0) { tab = okTabs[0]; stack = []; }
     invBrand();

@@ -61,17 +61,6 @@
   <p>The sticker doesn't show a position, because hoists move. If one ends up on the wrong hoist, swap the codes in the Sheet (Equipment tab, "QR code" column). There's no need to reprint.</p>
   <div class="ctl">
     <label>Plant <select id="plant"></select></label>
-    <label>Shape <select id="orient"><option value="port">Tall (5 × 6)</option><option value="land">Wide (6 × 5)</option></select></label>
-    <label>Number height <select id="numH"><option value="2">2 in</option><option value="2.5">2.5 in</option><option value="3" selected>3 in</option></select></label>
-    <label>Font <select id="font">
-      <option value="arialnarrow">Arial Narrow Bold</option>
-      <option value="impact">Impact (tall, narrow)</option>
-      <option value="bahncond">Bahnschrift Condensed (bold)</option>
-      <option value="franklin">Franklin Gothic Condensed</option>
-      <option value="bahn">Bahnschrift (road-sign style)</option>
-      <option value="arialbold">Arial Bold (plain)</option>
-      <option value="arialblack">Arial Black (wide, heavy)</option>
-    </select></label>
     <label>Copies of each <select id="copies"><option>1</option><option selected>2</option><option>3</option></select></label>
     <button class="go" id="printBtn">🖨 Print</button>
   </div>
@@ -84,15 +73,8 @@
 (function () {
   'use strict';
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
-  var FONTS = { // CSS font, weight, stretch; all come with Windows or Office
-    impact: ['Impact, "Haettenschweiler", "Arial Narrow", sans-serif', 400],
-    bahncond: ['Bahnschrift, "Arial Narrow", sans-serif', 700, '75%'],
-    franklin: ['"Franklin Gothic Demi Cond", "Franklin Gothic Medium Cond", "Arial Narrow", sans-serif', 400],
-    arialnarrow: ['"Arial Narrow", Arial, sans-serif', 700, 'condensed'],
-    bahn: ['Bahnschrift, "DIN Alternate", Arial, sans-serif', 700],
-    arialbold: ['Arial, Helvetica, sans-serif', 700],
-    arialblack: ['"Arial Black", "Segoe UI Black", Arial, sans-serif', 900]
-  };
+  // One fixed look so every sticker matches (Mark 12/16): Bahnschrift Bold, 3 in numbers, tall 5 x 6 stickers.
+  var NUM_FONT = ['Bahnschrift, "DIN Alternate", Arial, sans-serif', 700], NUM_IN = 3;
   var D = null;
   try { D = JSON.parse(localStorage.getItem('monarch_data') || 'null'); } catch (e) { D = null; }
   var box = document.getElementById('labels');
@@ -102,10 +84,10 @@
   if (!hoists.length) { box.innerHTML = '<div class="msg">No hoist codes yet. In the Sheet, run Monarch › First-time setup once (Code.gs 1.7 or newer), then refresh the app and try again.</div>'; return; }
   var base = location.href.replace(/[?#].*$/, '').replace(/labels\.html$/, '');
   var qs = new URLSearchParams(location.search);
-  var plantSel = document.getElementById('plant'), fontSel = document.getElementById('font'), orientSel = document.getElementById('orient'), numHSel = document.getElementById('numH'), copiesSel = document.getElementById('copies');
+  var plantSel = document.getElementById('plant'), copiesSel = document.getElementById('copies');
   D.user.plants.forEach(function (p) { var o = document.createElement('option'); o.value = p; o.textContent = PLANTS[p]; plantSel.appendChild(o); });
   if (qs.get('plant') && D.user.plants.indexOf(qs.get('plant')) >= 0) plantSel.value = qs.get('plant');
-  try { ['monarch_label_size', 'monarch_label_size2'].forEach(function (k) { localStorage.removeItem(k); }); var sf = localStorage.getItem('monarch_label_font'), sh = localStorage.getItem('monarch_label_numh'); if (FONTS[sf]) fontSel.value = sf; if (sh) numHSel.value = sh; var so = localStorage.getItem('monarch_label_orient'); if (so) orientSel.value = so; } catch (e) {}
+  try { ['monarch_label_size', 'monarch_label_size2', 'monarch_label_font', 'monarch_label_numh', 'monarch_label_orient'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
 
   function hid(e) { return (String(e.name).match(/\bH-\w+/) || [e.id.replace(/^\w+-/, '')])[0]; }
   function cap(e) {
@@ -125,28 +107,26 @@
     return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   }
   function bigNum(e) { return hid(e).replace(/^H-/i, ''); }
-  function capRatio(font, weight, stretch) { // digit height as a share of font size, measured in the real font
+  function capRatio(font, weight) { // digit height as a share of font size, measured in the real font
     var c = document.createElement('canvas').getContext('2d');
     c.font = weight + ' 200px ' + font;
-    if (stretch && 'fontStretch' in c) c.fontStretch = stretch === '75%' ? 'condensed' : stretch;
     var m = c.measureText('8');
     return m.actualBoundingBoxAscent ? m.actualBoundingBoxAscent / 200 : 0.72;
   }
   function draw() {
-    var f = FONTS[fontSel.value], want = (+numHSel.value || 3) * 96;
-    var fs = want / capRatio(f[0], f[1], f[2]);
+    var f = NUM_FONT, fs = NUM_IN * 96 / capRatio(f[0], f[1]);
     document.getElementById('sizeCss').textContent =
       '@page { size: 6in 10in; margin: 0; } .page { width: 6in; height: 10in; position: relative; }' +
       // tall stickers sit side by side along the 10 in label, so the pair is turned a quarter turn for printing
       '@media print { .row { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: translateX(6in) rotate(90deg); } }' +
       '@media screen { .page:has(.row) { width: 10in; height: 6in; } }' +
-      '.label .num { font-family: ' + f[0] + '; font-weight: ' + f[1] + '; font-stretch: ' + (f[2] || 'normal') + '; }';
+      '.label .num { font-family: ' + f[0] + '; font-weight: ' + f[1] + '; }';
     var on = {};
     Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { if (c.checked) on[c.dataset.id] = 1; });
     var L = list().filter(function (e) { return on[e.id]; });
     var n = +copiesSel.value || 1, all = [];
     L.forEach(function (e) { for (var i = 0; i < n; i++) all.push(e); });
-    var port = orientSel.value === 'port';
+    var port = true;
     var one = function (e) {
       return '<div class="label' + (port ? ' port' : '') + '"><div class="left">' +
         '<div class="qr">' + qrSvg(base + '?q=' + e.qr) + '<img src="icons/icon-192.png" alt=""></div>' +
@@ -166,9 +146,6 @@
     });
   }
   plantSel.onchange = function () { picks(); draw(); };
-  fontSel.onchange = function () { try { localStorage.setItem('monarch_label_font', fontSel.value); } catch (e) {} draw(); };
-  orientSel.onchange = function () { try { localStorage.setItem('monarch_label_orient', orientSel.value); } catch (e) {} draw(); };
-  numHSel.onchange = function () { try { localStorage.setItem('monarch_label_numh', numHSel.value); } catch (e) {} draw(); };
   document.getElementById('picks').onchange = draw;
   copiesSel.onchange = draw;
   document.getElementById('all').onclick = function () { Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { c.checked = true; }); draw(); };

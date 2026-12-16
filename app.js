@@ -756,15 +756,15 @@
   function hfQty(r) { return r.qty === null || r.qty === undefined ? '–' : r.qty; }
   function hfChange(r) { var c = r.qty !== null && r.last !== null && r.last !== undefined ? r.qty - r.last : 0; return c; }
   function hfTable(mh, chg) {
-    var rows = hfRows(mh), tot = rows.reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0);
-    return '<table class="hf-table"><thead><tr><th class="cap" colspan="' + (chg ? 4 : 3) + '">' + esc(mh) + ' DIA. MH</th></tr>' +
-      '<tr><th>Size</th><th class="q">Qty</th>' + (chg ? '<th class="q">+/−</th>' : '') + '<th></th></tr></thead><tbody>' +
+    var rows = hfRows(mh), tot = rows.reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0), rq = rows.some(function (r) { return r.req; });
+    return '<table class="hf-table"><thead><tr><th class="cap" colspan="' + (2 + (chg ? 1 : 0) + (rq ? 1 : 0)) + '">' + esc(mh) + ' DIA. MH</th></tr>' +
+      '<tr><th>Size</th><th class="q">Qty</th>' + (chg ? '<th class="q">+/−</th>' : '') + (rq ? '<th></th>' : '') + '</tr></thead><tbody>' +
       rows.map(function (r) {
         var c = hfChange(r);
         return '<tr><td class="sz">' + esc(r.size) + '</td><td class="q' + (r.qty === 0 ? ' zero' : '') + '">' + hfQty(r) + '</td>' +
           (chg ? '<td class="q ch ' + (c > 0 ? 'up' : c < 0 ? 'dn' : '') + '">' + (c ? (c > 0 ? '+' : '') + c : '') + '</td>' : '') +
-          '<td class="rq">' + (r.req ? '<span class="pill amber">' + esc(r.req) + '</span>' : '<button class="link" data-act="hfReq" data-id="' + esc(r.id) + '">Request</button>') + '</td></tr>';
-      }).join('') + '</tbody><tfoot><tr><td>Total</td><td class="q">' + tot + '</td>' + (chg ? '<td></td>' : '') + '<td></td></tr></tfoot></table>';
+          (rq ? '<td class="rq">' + (r.req ? '<span class="pill amber">' + esc(r.req) + '</span>' : '') + '</td>' : '') + '</tr>';
+      }).join('') + '</tbody><tfoot><tr><td>Total</td><td class="q">' + tot + '</td>' + (chg ? '<td></td>' : '') + (rq ? '<td></td>' : '') + '</tr></tfoot></table>';
   }
   function hfPage() {
     if (!hfOn()) return '<button class="back" data-act="back">‹ Back</button><div class="empty">The hole former chart isn’t set up yet. Mark: run Monarch > First-time setup.</div>';
@@ -772,14 +772,14 @@
     var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Hole former count</h1><div class="sub">' + hfCountedText() + '</div>' +
       '<div class="hf-btns">' + (D.hf.canCount ? '<button class="btn btn-red" data-act="hfCount">Count now</button>' : '') +
       (D.hf.prevCol ? '<button class="btn btn-plain' + (chg ? ' on' : '') + '" data-act="hfChg">' + (chg ? 'Hide' : 'Show') + ' change since last count</button>' : '') +
-      '<button class="btn btn-plain" data-act="hfPrint">🖨 Print</button></div>';
+      '<button class="btn btn-plain" data-act="hfReq">Request more</button><button class="btn btn-plain" data-act="hfPrint">🖨 Print</button></div>';
     h += '<div class="hf-sheet"><div class="hf-title">SANITARY MANHOLE HOLE FORMERS</div>';
     if (wide) h += '<div class="hf-cols">' + hfMhs().map(function (m) { return hfTable(m, chg); }).join('') + '</div>';
     else {
       if (hfMhs().indexOf(hfMh) < 0) hfMh = hfMhs()[0];
       h += '<div class="seg">' + hfMhs().map(function (m) { return '<button class="' + (m === hfMh ? 'on' : '') + '" data-act="hfMh" data-id="' + esc(m) + '">' + esc(m) + ' MH</button>'; }).join('') + '</div>' + hfTable(hfMh, chg);
     }
-    h += '</div><div class="sub" style="margin-top:10px">Need more of a size? Tap Request and Mark gets it on his order list.</div>';
+    h += '</div><div class="sub" style="margin-top:10px">Need more of a size? Tap Request more and Mark gets it on his order list.</div>';
     if (D.hf.past && D.hf.past.length > 1) h += '<h2>Past counts</h2><div class="card">' + D.hf.past.map(function (c) {
       return '<div class="row"><span class="main"><div class="title">' + esc(c.col) + '</div><div class="meta">' + full(c.date) + (c.by ? ' · ' + esc(c.by) : '') + ' · ' + esc(c.total) + ' in all' + (c.changed ? ' · ' + esc(c.changed) + ' sizes changed' : '') + '</div></span></div>';
     }).join('') + '</div>';
@@ -848,16 +848,29 @@
       }, { wait: true });
     $('#saveBtn').textContent = 'Add';
   }
-  function hfRequest(id) {
-    var r = D.hf.rows.find(function (x) { return x.id === id; }); if (!r) return;
-    openSheet('<h3>Request more: ' + esc(r.size) + '</h3><div class="sub">' + esc(r.mh) + ' MH hole former · ' + PLANTS[D.hf.plant] + ' has ' + hfQty(r) + '</div>' +
+  // One "Request more" button (Mark 12/16: a Request on every size was too much): pick the MH, then the size
+  function hfRequest() {
+    var mh = hfMhs().indexOf(hfMh) >= 0 ? hfMh : hfMhs()[0];
+    var opts = function (m) { return '<option value="">Pick a size</option>' + hfRows(m).map(function (r) {
+      return '<option value="' + esc(r.id) + '"' + (r.req ? ' disabled' : '') + '>' + esc(r.size) + ' (have ' + hfQty(r) + ')' + (r.req ? ', already ' + esc(r.req.toLowerCase()) : '') + '</option>'; }).join(''); };
+    openSheet('<h3>Request more hole formers</h3><div class="sub">' + PLANTS[D.hf.plant] + ' · Mark gets it on his order list.</div>' +
+      '<div class="field"><label>Manhole size</label><div class="seg" id="hfReqMh">' + hfMhs().map(function (m) {
+        return '<button type="button" data-hfm="' + esc(m) + '" class="' + (m === mh ? 'on' : '') + '">' + esc(m) + ' MH</button>'; }).join('') + '</div></div>' +
+      '<div class="field"><label>Hole size</label><select name="id" id="hfReqSize">' + opts(mh) + '</select></div>' +
       '<div class="field"><label>How many more?</label><input type="number" inputmode="numeric" min="1" name="qty" value="1"></div>' +
       '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="notes" placeholder="Example: needed for a job in February"></div>',
       function (v) {
+        var r = D.hf.rows.find(function (x) { return x.id === v.id; });
+        if (!r) throw new Error('Pick the hole size.');
         if (!(Number(v.qty) >= 1)) throw new Error('How many more?');
         return api('hfRequest', { id: r.id, qty: v.qty, notes: v.notes, have: r.qty });
       });
     $('#saveBtn').textContent = 'Send request';
+    $('#hfReqMh').addEventListener('click', function (ev) {
+      var bt = ev.target.closest('[data-hfm]'); if (!bt) return;
+      mh = bt.dataset.hfm; $('#hfReqSize').innerHTML = opts(mh);
+      $('#hfReqMh').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === bt); });
+    });
   }
   function hfPrint() {
     var cols = hfMhs(), chg = hfChg && !!D.hf.prevCol;
@@ -3014,7 +3027,7 @@
       case 'hfMh': hfMh = id; store('monarch_hfmh', id); render(); break;
       case 'hfChg': hfChg = !hfChg; store('monarch_hfchg', hfChg ? '1' : '0'); render(); break;
       case 'hfPrint': hfPrint(); break;
-      case 'hfReq': hfRequest(id); break;
+      case 'hfReq': hfRequest(); break;
       case 'hfAdd': hfAddSize(); break;
       case 'hfUnadd': hfDraftGet().added.splice(+id, 1); hfDraftSave(); render(); break;
       case 'hfSave': hfSaveCount(); break;

@@ -545,6 +545,7 @@
       h += '<div class="group-h">Hoists</div><div class="card"><button class="row" data-act="openHoists"><span class="dot ' + hst + '"></span><span class="main">' +
         '<div class="title">Hoist map &amp; list</div><div class="meta">' + n + ' hoist' + (n === 1 ? '' : 's') + ' at ' + PLANTS[plant] + '. Tap a hoist on the map to open it.</div></span><span class="chev">›</span></button></div>';
     }
+    var hfDone = false; // Mark 12/16: the hole former count is its own group, right after Forms
     var order = ['Batch plant', 'Mixer', 'Production', 'Hoist', 'Lifting', 'Mobile', 'Shop', 'Forms', 'Safety'];
     Object.keys(groups).sort(function (a, b) {
       var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
@@ -552,8 +553,10 @@
       var list = groups[g].sort(function (a, b) {
         return byLabel(a, b);
       });
-      h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + (g === 'Forms' && D.forms ? formsCardRow() + hfRowBtn() : '') + list.map(equipRow).join('') + '</div>';
+      h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + (g === 'Forms' && D.forms ? formsCardRow() : '') + list.map(equipRow).join('') + '</div>';
+      if (g === 'Forms') { h += hfGroup(); hfDone = true; }
     });
+    if (!hfDone) h += hfGroup();
     if (D.user.owner || D.user.canAddEquip) h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addEquip">+ Add equipment</button></div>';
     return h;
   }
@@ -696,7 +699,6 @@
     var all = formsHere();
     var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Forms · ' + PLANTS[plant] + '</h1>' +
       '<div class="sub">Tap a form to report a problem, mark it out of service, or see what was done to it.</div>';
-    if (hfHere()) h += '<div class="card" style="margin-top:12px">' + hfRowBtn() + '</div>';
     var need = all.filter(function (e) { return equipStatus(e.id) === 'red'; }).sort(function (a, b) { return formOut(b) - formOut(a) || byNum(a, b); });
     if (need.length) h += '<h2 class="red">Needs fixing <span class="count">' + need.length + '</span></h2><div class="card">' + need.map(function (e) { return formRow(e, true); }).join('') + '</div>';
     if (!all.length) {
@@ -769,7 +771,7 @@
   function hfPage() {
     if (!hfOn()) return '<button class="back" data-act="back">‹ Back</button><div class="empty">The hole former chart isn’t set up yet. Mark: run Monarch > First-time setup.</div>';
     var wide = WIDE && WIDE.matches, chg = hfChg && !!D.hf.prevCol;
-    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Hole former count</h1><div class="sub">' + hfCountedText() + '</div>' +
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Sanitary Hole Former count</h1><div class="sub">' + hfCountedText() + '</div>' +
       '<div class="hf-btns">' + (D.hf.canCount ? '<button class="btn btn-red" data-act="hfCount">Count now</button>' : '') +
       (D.hf.prevCol ? '<button class="btn btn-plain' + (chg ? ' on' : '') + '" data-act="hfChg">' + (chg ? 'Hide' : 'Show') + ' change since last count</button>' : '') +
       '<button class="btn btn-plain" data-act="hfReq">Request more</button><button class="btn btn-plain" data-act="hfPrint">🖨 Print</button></div>';
@@ -798,7 +800,7 @@
     if (!hfOn()) return hfPage();
     var d = hfDraftGet(), all = D.hf.rows, done = all.filter(function (r) { return d.ticked[r.id]; }).length + d.added.length, n = all.length + d.added.length;
     if (hfMhs().indexOf(hfMh) < 0) hfMh = hfMhs()[0];
-    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Count hole formers</h1><div class="sub">Sanitary manhole hole formers · ' + PLANTS[D.hf.plant] + '</div>' +
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Count sanitary hole formers</h1><div class="sub">Sanitary manhole hole formers · ' + PLANTS[D.hf.plant] + '</div>' +
       '<div class="walk-card"><div class="walk-big">' + done + ' <span>of ' + n + ' sizes counted</span></div><div class="walk-bar"><i style="width:' + Math.round(done / Math.max(1, n) * 100) + '%"></i></div>' +
       '<div class="sub">Count what’s on the rack. Each box starts at the last count: use − / + or type the number, then tap ✓.</div></div>';
     h += '<div class="seg">' + hfMhs().map(function (m) {
@@ -891,10 +893,11 @@
     w.document.open(); w.document.write(html); w.document.close();
   }
   function hfRowBtn() {
-    return hfHere() ? '<button class="row" data-act="hfOpen"><span class="dot"></span><span class="main"><div class="title">Hole former count</div>' +
+    return hfHere() ? '<button class="row" data-act="hfOpen"><span class="dot"></span><span class="main"><div class="title">Sanitary Hole Former count</div>' +
       '<div class="meta">Sanitary manhole hole formers · counted every January</div></span><span class="chev">›</span></button>' : '';
   }
-  function hfMiniBtn() { return hfHere() && !(D.sections && D.sections.maint) ? '<button class="mini-btn" data-act="hfOpen">📋 Hole formers</button>' : ''; }
+  function hfGroup() { return hfHere() ? '<div class="group-h">Sanitary hole formers</div><div class="card">' + hfRowBtn() + '</div>' : ''; }
+  function hfMiniBtn() { return hfHere() && !(D.sections && D.sections.maint) ? '<button class="mini-btn" data-act="hfOpen">📋 Sanitary hole formers</button>' : ''; }
 
   function equipRow(e) {
     var st = equipStatus(e.id);

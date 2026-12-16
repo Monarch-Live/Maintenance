@@ -319,7 +319,7 @@
     var top = stack[stack.length - 1];
     $('#usageBtn').hidden = !(D.user.owner && D.usage && !D.user.noStats) || QRMODE;
     $('#howtoBtn').hidden = !D.v53 || !!D.user.contractor || QRMODE;
-    usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', usage: 'usage' }[top.kind] : tab);
+    usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', hf: 'forms', hfcount: 'forms', usage: 'usage' }[top.kind] : tab);
     $('#tabs').hidden = !!D.user.contractor || shown < 2;
     document.body.classList.toggle('no-tabs', !!D.user.contractor || shown < 2);
     document.body.classList.toggle('contractor', !!D.user.contractor);
@@ -328,6 +328,8 @@
     else if (top && top.kind === 'issue') html += issuePage(top.id);
     else if (top && top.kind === 'hoists') html += hoistsPage();
     else if (top && top.kind === 'forms') html += formsPage();
+    else if (top && top.kind === 'hf') html += hfPage();
+    else if (top && top.kind === 'hfcount') html += hfCountPage();
     else if (top && top.kind === 'usage') html += usagePage();
     else if (tab === 'runs') html += runsPage();
     else if (tab === 'todo') html += todoPage();
@@ -550,7 +552,7 @@
       var list = groups[g].sort(function (a, b) {
         return byLabel(a, b);
       });
-      h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + (g === 'Forms' && D.forms ? formsCardRow() : '') + list.map(equipRow).join('') + '</div>';
+      h += '<div class="group-h">' + esc(g === 'Hoist' ? 'Hoists' : g) + '</div><div class="card">' + (g === 'Forms' && D.forms ? formsCardRow() + hfRowBtn() : '') + list.map(equipRow).join('') + '</div>';
     });
     if (D.user.owner || D.user.canAddEquip) h += '<div style="margin-top:18px"><button class="btn btn-plain btn-block" data-act="addEquip">+ Add equipment</button></div>';
     return h;
@@ -694,6 +696,7 @@
     var all = formsHere();
     var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Forms · ' + PLANTS[plant] + '</h1>' +
       '<div class="sub">Tap a form to report a problem, mark it out of service, or see what was done to it.</div>';
+    if (hfHere()) h += '<div class="card" style="margin-top:12px">' + hfRowBtn() + '</div>';
     var need = all.filter(function (e) { return equipStatus(e.id) === 'red'; }).sort(function (a, b) { return formOut(b) - formOut(a) || byNum(a, b); });
     if (need.length) h += '<h2 class="red">Needs fixing <span class="count">' + need.length + '</span></h2><div class="card">' + need.map(function (e) { return formRow(e, true); }).join('') + '</div>';
     if (!all.length) {
@@ -731,6 +734,167 @@
       '<div class="sub" style="margin-top:10px">Long lists are quickest in the Google Sheet: paste them into the Forms tab (Plant, Category, Form, Form #). Leave Form # blank and the app numbers it.</div>';
     return h;
   }
+
+  // ---- Hole former count (6.0, Mark 12/16): Newberrytown's sanitary manhole hole formers, counted every January.
+  // Chart for the office (print, show/hide the change since last count, Request more on a size) and a count screen
+  // for the foreman (MH chips, - / + boxes that start at the last count, a check per size, + Add a size).
+  var HF_MHS = ["4'", "5'", "6'", "8'"];
+  var hfMh = store('monarch_hfmh') || "4'", hfChg = store('monarch_hfchg') === '1', hfDraft = null;
+  function hfOn() { return !!(D && D.hf && D.hf.rows); }
+  function hfHere() { return hfOn() && (tab === 'stock' ? yardNow() : plant) === D.hf.plant; }
+  function hfRows(mh) { return D.hf.rows.filter(function (r) { return r.mh === mh; }); }
+  function hfMhs() { return HF_MHS.concat(D.hf.rows.map(function (r) { return r.mh; })).filter(function (m, i, a) { return a.indexOf(m) === i; }); }
+  function hfIsTask(id) { return hfOn() && !!D.hf.taskId && D.hf.taskId === id; }
+  function hfOpen() { go(D.hf.canCount && D.hf.due && days(D.today, D.hf.due) <= 31 ? 'hfcount' : 'hf'); }
+  function monthYear(s) { if (!isYmd(s)) return ''; var p = s.split('-'); return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+p[1] - 1] + ' ' + p[0]; }
+  function hfCountedText() {
+    var c = D.hf.counted, h = PLANTS[D.hf.plant];
+    h += c ? ' · counted ' + full(c.date) + (c.by ? ' by ' + esc(c.by) : '') : ' · from the old chart (not counted in the app yet)';
+    if (D.hf.due) h += ' · next count due ' + monthYear(D.hf.due);
+    return h;
+  }
+  function hfQty(r) { return r.qty === null || r.qty === undefined ? '–' : r.qty; }
+  function hfChange(r) { var c = r.qty !== null && r.last !== null && r.last !== undefined ? r.qty - r.last : 0; return c; }
+  function hfTable(mh, chg) {
+    var rows = hfRows(mh), tot = rows.reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0), rq = rows.some(function (r) { return r.req; });
+    return '<table class="hf-table"><thead><tr><th class="cap" colspan="' + (2 + (chg ? 1 : 0) + (rq ? 1 : 0)) + '">' + esc(mh) + ' DIA. MH</th></tr>' +
+      '<tr><th>Size</th><th class="q">Qty</th>' + (chg ? '<th class="q">+/−</th>' : '') + (rq ? '<th></th>' : '') + '</tr></thead><tbody>' +
+      rows.map(function (r) {
+        var c = hfChange(r);
+        return '<tr><td class="sz">' + esc(r.size) + '</td><td class="q' + (r.qty === 0 ? ' zero' : '') + '">' + hfQty(r) + '</td>' +
+          (chg ? '<td class="q ch ' + (c > 0 ? 'up' : c < 0 ? 'dn' : '') + '">' + (c ? (c > 0 ? '+' : '') + c : '') + '</td>' : '') +
+          (rq ? '<td class="rq">' + (r.req ? '<span class="pill amber">' + esc(r.req) + '</span>' : '') + '</td>' : '') + '</tr>';
+      }).join('') + '</tbody><tfoot><tr><td>Total</td><td class="q">' + tot + '</td>' + (chg ? '<td></td>' : '') + (rq ? '<td></td>' : '') + '</tr></tfoot></table>';
+  }
+  function hfPage() {
+    if (!hfOn()) return '<button class="back" data-act="back">‹ Back</button><div class="empty">The hole former chart isn’t set up yet. Mark: run Monarch > First-time setup.</div>';
+    var wide = WIDE && WIDE.matches, chg = hfChg && !!D.hf.prevCol;
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Hole former count</h1><div class="sub">' + hfCountedText() + '</div>' +
+      '<div class="hf-btns">' + (D.hf.canCount ? '<button class="btn btn-red" data-act="hfCount">Count now</button>' : '') +
+      (D.hf.prevCol ? '<button class="btn btn-plain' + (chg ? ' on' : '') + '" data-act="hfChg">' + (chg ? 'Hide' : 'Show') + ' change since last count</button>' : '') +
+      '<button class="btn btn-plain" data-act="hfReq">Request more</button><button class="btn btn-plain" data-act="hfPrint">🖨 Print</button></div>';
+    h += '<div class="hf-sheet"><div class="hf-title">SANITARY MANHOLE HOLE FORMERS</div>';
+    if (wide) h += '<div class="hf-cols">' + hfMhs().map(function (m) { return hfTable(m, chg); }).join('') + '</div>';
+    else {
+      if (hfMhs().indexOf(hfMh) < 0) hfMh = hfMhs()[0];
+      h += '<div class="seg">' + hfMhs().map(function (m) { return '<button class="' + (m === hfMh ? 'on' : '') + '" data-act="hfMh" data-id="' + esc(m) + '">' + esc(m) + ' MH</button>'; }).join('') + '</div>' + hfTable(hfMh, chg);
+    }
+    h += '</div><div class="sub" style="margin-top:10px">Need more of a size? Tap Request more and Mark gets it on his order list.</div>';
+    if (D.hf.past && D.hf.past.length > 1) h += '<h2>Past counts</h2><div class="card">' + D.hf.past.map(function (c) {
+      return '<div class="row"><span class="main"><div class="title">' + esc(c.col) + '</div><div class="meta">' + full(c.date) + (c.by ? ' · ' + esc(c.by) : '') + ' · ' + esc(c.total) + ' in all' + (c.changed ? ' · ' + esc(c.changed) + ' sizes changed' : '') + '</div></span></div>';
+    }).join('') + '</div>';
+    return h;
+  }
+  // The count screen keeps what's typed on this phone until it's saved, so a call or a closed app loses nothing
+  function hfDraftGet() {
+    if (hfDraft) return hfDraft;
+    try { hfDraft = JSON.parse(store('monarch_hfdraft') || 'null'); } catch (e) { hfDraft = null; }
+    if (!hfDraft || hfDraft.col !== D.hf.col) hfDraft = { col: D.hf.col, vals: {}, ticked: {}, added: [] };
+    return hfDraft;
+  }
+  function hfDraftSave() { try { localStorage.setItem('monarch_hfdraft', JSON.stringify(hfDraft)); } catch (e) { /* fine */ } }
+  function hfVal(r) { var d = hfDraftGet(); return r.id in d.vals ? d.vals[r.id] : (r.qty === null ? 0 : r.qty); }
+  function hfCountPage() {
+    if (!hfOn()) return hfPage();
+    var d = hfDraftGet(), all = D.hf.rows, done = all.filter(function (r) { return d.ticked[r.id]; }).length + d.added.length, n = all.length + d.added.length;
+    if (hfMhs().indexOf(hfMh) < 0) hfMh = hfMhs()[0];
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">Count hole formers</h1><div class="sub">Sanitary manhole hole formers · ' + PLANTS[D.hf.plant] + '</div>' +
+      '<div class="walk-card"><div class="walk-big">' + done + ' <span>of ' + n + ' sizes counted</span></div><div class="walk-bar"><i style="width:' + Math.round(done / Math.max(1, n) * 100) + '%"></i></div>' +
+      '<div class="sub">Count what’s on the rack. Each box starts at the last count: use − / + or type the number, then tap ✓.</div></div>';
+    h += '<div class="seg">' + hfMhs().map(function (m) {
+      var rs = hfRows(m), k = rs.filter(function (r) { return d.ticked[r.id]; }).length + d.added.filter(function (a) { return a.mh === m; }).length, t = rs.length + d.added.filter(function (a) { return a.mh === m; }).length;
+      return '<button class="' + (m === hfMh ? 'on' : '') + '" data-act="hfMh" data-id="' + esc(m) + '">' + esc(m) + ' MH <span class="hf-k">' + (k === t ? '✓' : k + '/' + t) + '</span></button>';
+    }).join('') + '</div><div class="card">';
+    h += hfRows(hfMh).map(function (r) {
+      var v = hfVal(r), ok = !!d.ticked[r.id];
+      return '<div class="row hf-crow' + (ok ? ' ok' : '') + '"><span class="main"><div class="hf-size">' + esc(r.size) + '</div><div class="meta">Last: ' + hfQty(r) + '</div></span>' +
+        '<button class="hf-step" data-act="hfStep" data-id="' + esc(r.id) + '" data-d="-1" aria-label="One less">−</button>' +
+        '<input class="hf-in" type="number" inputmode="numeric" min="0" data-hf="' + esc(r.id) + '" value="' + v + '" aria-label="' + esc(r.size) + ' count">' +
+        '<button class="hf-step" data-act="hfStep" data-id="' + esc(r.id) + '" data-d="1" aria-label="One more">+</button>' +
+        '<button class="hf-ok" data-act="hfTick" data-id="' + esc(r.id) + '" aria-label="Counted">✓</button></div>';
+    }).join('') + d.added.filter(function (a) { return a.mh === hfMh; }).map(function (a, i) {
+      return '<div class="row hf-crow ok"><span class="main"><div class="hf-size">' + esc(a.size) + ' <span class="pill green">New</span></div><div class="meta">' + a.qty + ' counted</div></span>' +
+        '<button class="link" data-act="hfUnadd" data-id="' + d.added.indexOf(a) + '">Remove</button></div>';
+    }).join('') + '</div><button class="link" data-act="hfAdd">+ Add a size to ' + esc(hfMh) + ' MH ›</button>';
+    h += '<div class="stock-savebar"><button class="btn btn-red btn-block" data-act="hfSave">Save count' + (done < n ? ' (' + done + ' of ' + n + ' checked)' : '') + '</button></div>';
+    return h;
+  }
+  function hfSaveCount() {
+    var d = hfDraftGet(), left = D.hf.rows.filter(function (r) { return !d.ticked[r.id]; });
+    var send = function () {
+      var counts = D.hf.rows.map(function (r) { return { id: r.id, qty: hfVal(r) }; });
+      showBusy('Saving the count…');
+      return api('hfSave', { counts: counts, added: d.added }).then(function (r) {
+        hideBusy(); hfDraft = null; try { localStorage.removeItem('monarch_hfdraft'); } catch (e) { /* fine */ }
+        stack.pop(); if (!stack.length || stack[stack.length - 1].kind !== 'hf') stack.push({ kind: 'hf' }); render(); window.scrollTo(0, 0); toast('✓ ' + r.message);
+      }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
+    };
+    if (!left.length) { send(); return; }
+    openSheet('<h3>Save the count?</h3><div class="sub">' + left.length + ' size' + (left.length === 1 ? ' isn’t' : 's aren’t') + ' checked yet (' +
+      left.slice(0, 6).map(function (r) { return esc(r.mh + ' ' + r.size); }).join(', ') + (left.length > 6 ? '…' : '') + '). They’ll be saved with the number in their box (the last count unless you changed it).</div>',
+      function () { closeSheet(); send(); return null; }, { wait: true });
+    $('#saveBtn').textContent = 'Save anyway';
+  }
+  function hfAddSize() {
+    openSheet('<h3>Add a size to ' + esc(hfMh) + ' MH</h3><div class="sub">For a hole former that isn’t on the chart yet.</div>' +
+      '<div class="field"><label>Size</label><input type="text" name="size" placeholder="Example: 15&quot; PAR"></div>' +
+      '<div class="field"><label>How many are there?</label><input type="number" inputmode="numeric" min="0" name="qty" value="1"></div>',
+      function (v) {
+        if (!v.size) throw new Error('Type the size, like 15" PAR.');
+        if (/^\d+(\.\d+)?$/.test(v.size)) v.size += '"';
+        var d = hfDraftGet(), lower = v.size.toLowerCase();
+        if (hfRows(hfMh).some(function (r) { return r.size.toLowerCase() === lower; }) || d.added.some(function (a) { return a.mh === hfMh && a.size.toLowerCase() === lower; })) throw new Error(v.size + ' is already on the ' + hfMh + ' MH list.');
+        d.added.push({ mh: hfMh, size: v.size, qty: Math.max(0, Math.round(Number(v.qty) || 0)) }); hfDraftSave(); closeSheet(); render(); return null;
+      }, { wait: true });
+    $('#saveBtn').textContent = 'Add';
+  }
+  // One "Request more" button (Mark 12/16: a Request on every size was too much): pick the MH, then the size
+  function hfRequest() {
+    var mh = hfMhs().indexOf(hfMh) >= 0 ? hfMh : hfMhs()[0];
+    var opts = function (m) { return '<option value="">Pick a size</option>' + hfRows(m).map(function (r) {
+      return '<option value="' + esc(r.id) + '"' + (r.req ? ' disabled' : '') + '>' + esc(r.size) + ' (have ' + hfQty(r) + ')' + (r.req ? ', already ' + esc(r.req.toLowerCase()) : '') + '</option>'; }).join(''); };
+    openSheet('<h3>Request more hole formers</h3><div class="sub">' + PLANTS[D.hf.plant] + ' · Mark gets it on his order list.</div>' +
+      '<div class="field"><label>Manhole size</label><div class="seg" id="hfReqMh">' + hfMhs().map(function (m) {
+        return '<button type="button" data-hfm="' + esc(m) + '" class="' + (m === mh ? 'on' : '') + '">' + esc(m) + ' MH</button>'; }).join('') + '</div></div>' +
+      '<div class="field"><label>Hole size</label><select name="id" id="hfReqSize">' + opts(mh) + '</select></div>' +
+      '<div class="field"><label>How many more?</label><input type="number" inputmode="numeric" min="1" name="qty" value="1"></div>' +
+      '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="notes" placeholder="Example: needed for a job in February"></div>',
+      function (v) {
+        var r = D.hf.rows.find(function (x) { return x.id === v.id; });
+        if (!r) throw new Error('Pick the hole size.');
+        if (!(Number(v.qty) >= 1)) throw new Error('How many more?');
+        return api('hfRequest', { id: r.id, qty: v.qty, notes: v.notes, have: r.qty });
+      });
+    $('#saveBtn').textContent = 'Send request';
+    $('#hfReqMh').addEventListener('click', function (ev) {
+      var bt = ev.target.closest('[data-hfm]'); if (!bt) return;
+      mh = bt.dataset.hfm; $('#hfReqSize').innerHTML = opts(mh);
+      $('#hfReqMh').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === bt); });
+    });
+  }
+  function hfPrint() {
+    var cols = hfMhs(), chg = hfChg && !!D.hf.prevCol;
+    var tbl = function (m) {
+      var rows = hfRows(m), tot = rows.reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0);
+      return '<table><tr><th colspan="' + (chg ? 3 : 2) + '" class="cap">' + esc(m) + ' DIA. MH</th></tr><tr><th>Size</th><th>Qty</th>' + (chg ? '<th>Change</th>' : '') + '</tr>' +
+        rows.map(function (r) { var c = hfChange(r); return '<tr><td>' + esc(r.size) + '</td><td class="q">' + hfQty(r) + '</td>' + (chg ? '<td class="q">' + (c ? (c > 0 ? '+' : '') + c : '') + '</td>' : '') + '</tr>'; }).join('') +
+        '<tr class="tot"><td>Total</td><td class="q">' + tot + '</td>' + (chg ? '<td></td>' : '') + '</tr></table>';
+    };
+    var html = '<!doctype html><html><head><meta charset="utf-8"><title>Sanitary manhole hole formers</title><style>' +
+      'body{font:13px Arial,sans-serif;margin:24px;color:#111}h1{text-align:center;font-size:20px;margin:0 0 4px}.sub{text-align:center;color:#555;margin-bottom:14px}' +
+      '.cols{display:flex;gap:18px;justify-content:center;align-items:flex-start}table{border-collapse:collapse}th,td{border:1px solid #999;padding:3px 10px}' +
+      'th.cap{background:#222;color:#fff}th{background:#eee}td.q{text-align:center;font-weight:bold}.tot td{font-weight:bold;border-top:2px solid #111}' +
+      '@page{size:landscape;margin:12mm}</style></head><body><h1>SANITARY MANHOLE HOLE FORMERS</h1><div class="sub">' + hfCountedText() + '</div><div class="cols">' +
+      cols.map(tbl).join('') + '</div><script>setTimeout(function(){window.print()},300)<\/script></body></html>';
+    var w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups to print.', true); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+  function hfRowBtn() {
+    return hfHere() ? '<button class="row" data-act="hfOpen"><span class="dot"></span><span class="main"><div class="title">Hole former count</div>' +
+      '<div class="meta">Sanitary manhole hole formers · counted every January</div></span><span class="chev">›</span></button>' : '';
+  }
+  function hfMiniBtn() { return hfHere() && !(D.sections && D.sections.maint) ? '<button class="mini-btn" data-act="hfOpen">📋 Hole formers</button>' : ''; }
 
   function equipRow(e) {
     var st = equipStatus(e.id);
@@ -1121,7 +1285,8 @@
   function hereNow() { return tab === 'stock' ? yardNow() : plant; }
   function countHere() { return canCountMissing() && hereNow() === 'NBT'; }
   function miniBtns() {
-    return countHere() || (D && D.yardDamage) ? '<div class="mini-btns"><button class="mini-btn" data-act="yardProblem">\u26a0 Report a problem</button></div>' : '';
+    var hf = hfMiniBtn();
+    return countHere() || (D && D.yardDamage) ? '<div class="mini-btns"><button class="mini-btn" data-act="yardProblem">\u26a0 Report a problem</button>' + hf + '</div>' : hf ? '<div class="mini-btns">' + hf + '</div>' : '';
   }
   function formYardProblem() {
     if (!countHere()) { formDamage(); return; }
@@ -2855,8 +3020,20 @@
         }
         break;
       case 'unclamp': el.classList.toggle('clamp'); break;
-      case 'done': if (pending['completeTask:' + id]) toast('Still sending that one…'); else formDone(id); break;
-      case 'task': formTaskInfo(id); break;
+      case 'done': if (hfIsTask(id)) hfOpen(); else if (pending['completeTask:' + id]) toast('Still sending that one…'); else formDone(id); break;
+      case 'task': if (hfIsTask(id)) hfOpen(); else formTaskInfo(id); break;
+      case 'hfOpen': go('hf'); break;
+      case 'hfCount': go('hfcount'); break;
+      case 'hfMh': hfMh = id; store('monarch_hfmh', id); render(); break;
+      case 'hfChg': hfChg = !hfChg; store('monarch_hfchg', hfChg ? '1' : '0'); render(); break;
+      case 'hfPrint': hfPrint(); break;
+      case 'hfReq': hfRequest(); break;
+      case 'hfAdd': hfAddSize(); break;
+      case 'hfUnadd': hfDraftGet().added.splice(+id, 1); hfDraftSave(); render(); break;
+      case 'hfSave': hfSaveCount(); break;
+      case 'hfStep': (function () { var r = D.hf.rows.find(function (x) { return x.id === id; }); if (!r) return; var d = hfDraftGet(); d.vals[id] = Math.max(0, hfVal(r) + Number(el.dataset.d)); d.ticked[id] = 1; hfDraftSave(); render(); })(); break;
+      case 'hfTick': (function () { var d = hfDraftGet(); if (d.ticked[id]) delete d.ticked[id]; else d.ticked[id] = 1; hfDraftSave(); render(); })(); break;
+
       case 'rounds': roundsSheet(id); break;
       case 'scanDone': doScan(el.dataset.equip, Array.prototype.filter.call(view.querySelectorAll('#scanPanel [data-tick]'), function (c) { return c.type === 'hidden' || c.checked; }).map(function (c) { return c.value; }), !(SCANNED === el.dataset.equip && SCANQ)); break;
       case 'cantScan': CANTSCAN = el.dataset.equip; render(); break;
@@ -2938,6 +3115,11 @@
     if (ev.target.id === 'delSearchBox') { delSearch = ev.target.value; render(); }
     if (ev.target.id === 'stockSearchBox') { stockQ = ev.target.value; render(); }
     if (ev.target.id === 'pasteBox') pasteText = ev.target.value;
+    if (ev.target.dataset && ev.target.dataset.hf && hfOn()) {
+      var hd = hfDraftGet(), hv = ev.target.value === '' ? 0 : Math.max(0, Math.round(Number(ev.target.value) || 0));
+      hd.vals[ev.target.dataset.hf] = hv; hd.ticked[ev.target.dataset.hf] = 1; hfDraftSave();
+      var row = ev.target.closest('.hf-crow'); if (row) row.classList.add('ok');
+    }
     if (ev.target.dataset && ev.target.dataset.rvv && review) { var rr = review.rows.find(function (r) { return r.id === ev.target.dataset.rvv; }); if (rr) rr.value = ev.target.value; }
   });
   view.addEventListener('change', function (ev) {

@@ -54,9 +54,12 @@
     <label>Number height <select id="numH"><option value="2">2 in</option><option value="2.5">2.5 in</option><option value="3" selected>3 in</option></select></label>
     <label>Font <select id="font">
       <option value="impact">Impact (tall, narrow)</option>
-      <option value="arialblack">Arial Black (wide, heavy)</option>
+      <option value="bahncond">Bahnschrift Condensed (bold)</option>
+      <option value="franklin">Franklin Gothic Condensed</option>
+      <option value="arialnarrow">Arial Narrow Bold</option>
       <option value="bahn">Bahnschrift (road-sign style)</option>
       <option value="arialbold">Arial Bold (plain)</option>
+      <option value="arialblack">Arial Black (wide, heavy)</option>
     </select></label>
     <label>Copies of each <select id="copies"><option>1</option><option selected>2</option><option>3</option></select></label>
     <button class="go" id="printBtn">🖨 Print</button>
@@ -70,11 +73,14 @@
 (function () {
   'use strict';
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
-  var FONTS = { // CSS font + weight; Windows has all of these
+  var FONTS = { // CSS font, weight, stretch; all come with Windows or Office
     impact: ['Impact, "Haettenschweiler", "Arial Narrow", sans-serif', 400],
-    arialblack: ['"Arial Black", "Segoe UI Black", Arial, sans-serif', 900],
-    bahn: ['Bahnschrift, "DIN Alternate", "Arial Narrow", sans-serif', 700],
-    arialbold: ['Arial, Helvetica, sans-serif', 700]
+    bahncond: ['Bahnschrift, "Arial Narrow", sans-serif', 700, '75%'],
+    franklin: ['"Franklin Gothic Demi Cond", "Franklin Gothic Medium Cond", "Arial Narrow", sans-serif', 400],
+    arialnarrow: ['"Arial Narrow", Arial, sans-serif', 700, 'condensed'],
+    bahn: ['Bahnschrift, "DIN Alternate", Arial, sans-serif', 700],
+    arialbold: ['Arial, Helvetica, sans-serif', 700],
+    arialblack: ['"Arial Black", "Segoe UI Black", Arial, sans-serif', 900]
   };
   var D = null;
   try { D = JSON.parse(localStorage.getItem('monarch_data') || 'null'); } catch (e) { D = null; }
@@ -108,18 +114,19 @@
     return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   }
   function bigNum(e) { return hid(e).replace(/^H-/i, ''); }
-  function capRatio(font, weight) { // digit height as a share of font size, measured in the real font
+  function capRatio(font, weight, stretch) { // digit height as a share of font size, measured in the real font
     var c = document.createElement('canvas').getContext('2d');
     c.font = weight + ' 200px ' + font;
+    if (stretch && 'fontStretch' in c) c.fontStretch = stretch === '75%' ? 'condensed' : stretch;
     var m = c.measureText('8');
     return m.actualBoundingBoxAscent ? m.actualBoundingBoxAscent / 200 : 0.72;
   }
   function draw() {
     var f = FONTS[fontSel.value], want = (+numHSel.value || 3) * 96;
-    var fs = want / capRatio(f[0], f[1]);
+    var fs = want / capRatio(f[0], f[1], f[2]);
     document.getElementById('sizeCss').textContent =
       '@page { size: 6in 10in; margin: 0; } .page { width: 6in; height: 10in; }' +
-      '.label .num { font-family: ' + f[0] + '; font-weight: ' + f[1] + '; }';
+      '.label .num { font-family: ' + f[0] + '; font-weight: ' + f[1] + '; font-stretch: ' + (f[2] || 'normal') + '; }';
     var on = {};
     Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { if (c.checked) on[c.dataset.id] = 1; });
     var L = list().filter(function (e) { return on[e.id]; });

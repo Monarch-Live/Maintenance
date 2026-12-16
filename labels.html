@@ -34,6 +34,16 @@
   .label .code { font-family: ui-monospace, Menlo, Consolas, monospace; color: #222; font-size: 0.12in; }
   .label .big { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; }
   .label .num { line-height: 1; white-space: nowrap; color: #000; }
+  .label .txt { display: flex; flex-direction: column; align-items: center; gap: 0.06in; }
+  /* portrait: 5 x 6 in, number on top, QR + captions side by side under it; 2 stickers side by side along the label */
+  .label.port { width: 5in; height: 6in; flex-direction: column; justify-content: center; gap: 0.25in; overflow: hidden; }
+  .label.port .big { order: -1; flex: none; width: 100%; height: auto; }
+  .label.port .num { line-height: 0.8; }
+  .label.port .left { width: 100%; flex-direction: row; justify-content: center; gap: 0.15in; text-align: left; }
+  .label.port .qr { width: 1.6in; height: 1.6in; flex: none; }
+  .label.port .txt { align-items: flex-start; width: 2.4in; }
+  .row { display: flex; width: 10in; height: 6in; background: #fff; }
+  .row .label + .label { border-top: 0; border-left: 1px dashed #BBB; }
   @media screen { .page { box-shadow: 0 0 0 1px #B9B2A8; zoom: 0.6; } }
   @media print {
     body { background: #fff; }
@@ -51,12 +61,13 @@
   <p>The sticker doesn't show a position, because hoists move. If one ends up on the wrong hoist, swap the codes in the Sheet (Equipment tab, "QR code" column). There's no need to reprint.</p>
   <div class="ctl">
     <label>Plant <select id="plant"></select></label>
+    <label>Shape <select id="orient"><option value="port">Tall (5 × 6)</option><option value="land">Wide (6 × 5)</option></select></label>
     <label>Number height <select id="numH"><option value="2">2 in</option><option value="2.5">2.5 in</option><option value="3" selected>3 in</option></select></label>
     <label>Font <select id="font">
+      <option value="arialnarrow">Arial Narrow Bold</option>
       <option value="impact">Impact (tall, narrow)</option>
       <option value="bahncond">Bahnschrift Condensed (bold)</option>
       <option value="franklin">Franklin Gothic Condensed</option>
-      <option value="arialnarrow">Arial Narrow Bold</option>
       <option value="bahn">Bahnschrift (road-sign style)</option>
       <option value="arialbold">Arial Bold (plain)</option>
       <option value="arialblack">Arial Black (wide, heavy)</option>
@@ -64,7 +75,7 @@
     <label>Copies of each <select id="copies"><option>1</option><option selected>2</option><option>3</option></select></label>
     <button class="go" id="printBtn">🖨 Print</button>
   </div>
-  <div class="tips"><b>Print settings (SATO):</b> Paper size = <b>6 × 10 in</b> (if it shows "Custom" or a small label, click <i>Print using system dialog</i> › <i>Preferences</i> and set Width 6.000, Height 10.000). Layout = Portrait. Margins = None. Scale = 100%. Pages = All. Each 6 × 10 label holds 2 stickers (cut on the dashed line to get two 6 × 5 stickers).</div>
+  <div class="tips"><b>Print settings (SATO):</b> Paper size = <b>6 × 10 in</b> (if it shows "Custom" or a small label, click <i>Print using system dialog</i> › <i>Preferences</i> and set Width 6.000, Height 10.000). Layout = Portrait. Margins = None. Scale = 100%. Pages = All. Each 6 × 10 label holds 2 stickers; cut on the dashed line.</div>
   <div><button id="all">Select all</button> <button id="none">Clear</button></div>
   <div class="picks" id="picks"></div>
 </div>
@@ -91,10 +102,10 @@
   if (!hoists.length) { box.innerHTML = '<div class="msg">No hoist codes yet. In the Sheet, run Monarch › First-time setup once (Code.gs 1.7 or newer), then refresh the app and try again.</div>'; return; }
   var base = location.href.replace(/[?#].*$/, '').replace(/labels\.html$/, '');
   var qs = new URLSearchParams(location.search);
-  var plantSel = document.getElementById('plant'), fontSel = document.getElementById('font'), numHSel = document.getElementById('numH'), copiesSel = document.getElementById('copies');
+  var plantSel = document.getElementById('plant'), fontSel = document.getElementById('font'), orientSel = document.getElementById('orient'), numHSel = document.getElementById('numH'), copiesSel = document.getElementById('copies');
   D.user.plants.forEach(function (p) { var o = document.createElement('option'); o.value = p; o.textContent = PLANTS[p]; plantSel.appendChild(o); });
   if (qs.get('plant') && D.user.plants.indexOf(qs.get('plant')) >= 0) plantSel.value = qs.get('plant');
-  try { ['monarch_label_size', 'monarch_label_size2'].forEach(function (k) { localStorage.removeItem(k); }); var sf = localStorage.getItem('monarch_label_font'), sh = localStorage.getItem('monarch_label_numh'); if (FONTS[sf]) fontSel.value = sf; if (sh) numHSel.value = sh; } catch (e) {}
+  try { ['monarch_label_size', 'monarch_label_size2'].forEach(function (k) { localStorage.removeItem(k); }); var sf = localStorage.getItem('monarch_label_font'), sh = localStorage.getItem('monarch_label_numh'); if (FONTS[sf]) fontSel.value = sf; if (sh) numHSel.value = sh; var so = localStorage.getItem('monarch_label_orient'); if (so) orientSel.value = so; } catch (e) {}
 
   function hid(e) { return (String(e.name).match(/\bH-\w+/) || [e.id.replace(/^\w+-/, '')])[0]; }
   function cap(e) {
@@ -125,21 +136,28 @@
     var f = FONTS[fontSel.value], want = (+numHSel.value || 3) * 96;
     var fs = want / capRatio(f[0], f[1], f[2]);
     document.getElementById('sizeCss').textContent =
-      '@page { size: 6in 10in; margin: 0; } .page { width: 6in; height: 10in; }' +
+      '@page { size: 6in 10in; margin: 0; } .page { width: 6in; height: 10in; position: relative; }' +
+      // tall stickers sit side by side along the 10 in label, so the pair is turned a quarter turn for printing
+      '@media print { .row { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: translateX(6in) rotate(90deg); } }' +
+      '@media screen { .page:has(.row) { width: 10in; height: 6in; } }' +
       '.label .num { font-family: ' + f[0] + '; font-weight: ' + f[1] + '; font-stretch: ' + (f[2] || 'normal') + '; }';
     var on = {};
     Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { if (c.checked) on[c.dataset.id] = 1; });
     var L = list().filter(function (e) { return on[e.id]; });
     var n = +copiesSel.value || 1, all = [];
     L.forEach(function (e) { for (var i = 0; i < n; i++) all.push(e); });
+    var port = orientSel.value === 'port';
     var one = function (e) {
-      return '<div class="label"><div class="left">' +
+      return '<div class="label' + (port ? ' port' : '') + '"><div class="left">' +
         '<div class="qr">' + qrSvg(base + '?q=' + e.qr) + '<img src="icons/icon-192.png" alt=""></div>' +
-        '<div class="co">Monarch Products</div><div class="foot">Scan for hoist history and to log all service and inspections.</div><div class="code">' + esc(e.qr) + '</div></div>' +
+        '<div class="txt"><div class="co">Monarch Products</div><div class="foot">Scan for hoist history and to log all service and inspections.</div><div class="code">' + esc(e.qr) + '</div></div></div>' +
         '<div class="big"><div class="num">' + esc(bigNum(e)) + '</div></div></div>';
     };
     var html = '';
-    for (var i = 0; i < all.length; i += 2) html += '<div class="page">' + all.slice(i, i + 2).map(one).join('') + '</div>';
+    for (var i = 0; i < all.length; i += 2) {
+      var two = all.slice(i, i + 2).map(one).join('');
+      html += '<div class="page">' + (port ? '<div class="row">' + two + '</div>' : two) + '</div>';
+    }
     box.innerHTML = all.length ? html : '<div class="msg">No hoists picked.</div>';
     Array.prototype.forEach.call(box.querySelectorAll('.num'), function (el) { // set height, shrink only if too wide (e.g. 3 characters)
       el.style.fontSize = fs + 'px';
@@ -149,6 +167,7 @@
   }
   plantSel.onchange = function () { picks(); draw(); };
   fontSel.onchange = function () { try { localStorage.setItem('monarch_label_font', fontSel.value); } catch (e) {} draw(); };
+  orientSel.onchange = function () { try { localStorage.setItem('monarch_label_orient', orientSel.value); } catch (e) {} draw(); };
   numHSel.onchange = function () { try { localStorage.setItem('monarch_label_numh', numHSel.value); } catch (e) {} draw(); };
   document.getElementById('picks').onchange = draw;
   copiesSel.onchange = draw;

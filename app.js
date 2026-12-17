@@ -1052,7 +1052,7 @@
       '<button class="btn btn-green" data-act="formIn" data-equip="' + esc(e.id) + '">✓ Back in service</button></div>';
     if (fm && e.needsLabel) h += '<div class="assigned-note">No label on this form yet. Mark it <b>' + esc(e.num) + '</b> so everyone can find it' +
       (D.user.owner ? ', then tap Edit form and check “marked on the form”.' : '.') + '</div>';
-    var facts = (fm ? [['Category', e.cat], ['Form', e.form], ['Form #', e.num]] : [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial], ['Purchased', boughtText(e.bought)]]).filter(function (f) { return f[1]; });
+    var facts = (fm ? [['Category', e.cat], ['Form', e.form], ['Form #', e.num]] : [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial], ['Purchased', boughtText(e.bought)], ['Problems go to', e.alertTo]]).filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
     if (e.notes) h += '<div class="notes clamp" data-act="unclamp">' + linkify(e.notes) + '</div>';
     h += scanPanel(e);
@@ -2038,6 +2038,14 @@
       var pt = sheet.querySelector('textarea[name=problem]'); if (pt) pt.placeholder = el.value === '__form' ? pt.dataset.formex : MACHINE_PROBLEM_EX;
     }
     if (el.name === 'formCat') sheet.querySelector('select[name=formId]').innerHTML = formOptions(el.value, '');
+    if (el.name === 'equip' || el.name === 'formId' || el.name === 'formCat') updateMailWho();
+    if (el.id === 'fixedBox') {
+      $('#fixedWrap').hidden = !el.checked; updateMailWho();
+      var ob = $('#outBox'); if (ob && !ob.disabled) { ob.checked = false; ob.closest('.field').hidden = el.checked; }
+      $('#saveBtn').textContent = el.checked ? 'Save to history' : 'Save';
+      $('#saveBtn').classList.replace(el.checked ? 'btn-red' : 'btn-green', el.checked ? 'btn-green' : 'btn-red');
+      if (el.checked) { var fx = sheet.querySelector('textarea[name=fix]'); if (fx) fx.focus(); }
+    }
     if (el.name === 'equip' && $('#newMachine')) { $('#newMachine').hidden = el.value !== '__new'; if (el.value === '__new') $('input[name=newName]').focus(); }
     if (el.matches('[data-photo]') && el.files.length) {
       var files = Array.prototype.slice.call(el.files, 0, 8 - pendingPhotos.length);
@@ -2069,15 +2077,42 @@
         : '<div class="field"><label>What machine or form?</label>' + equipSelect(equip, true, true) + '</div>') +
       '<div class="field"><label>What’s wrong?</label><textarea name="problem" data-formex="Example: ' + esc(ex[0]) + '" placeholder="' +
         (onForm ? 'Example: ' + esc(ex[0]) : MACHINE_PROBLEM_EX) + '"></textarea></div>' +
-      photoField(), function (v) {
+      fixedField(onForm) + photoField() + '<div class="mail-who" id="mailWho">' + mailWhoText(onForm ? fe.id : equip) + '</div>', function (v) {
         if (!v.problem) throw new Error('Say what’s wrong.');
+        var fixed = alreadyFixed();
+        if (fixed && !v.fix) throw new Error('Say what fixed it.');
+        var extra = fixed ? { fixed: true, cause: v.cause, fix: v.fix, date: v.fixedOn } : {};
         if (v.equip === '__form') {
           if (!v.formId) throw new Error('Pick which form.');
-          var out = $('#outBox') && $('#outBox').checked && !$('#outBox').disabled;
-          return api('reportIssue', { plant: plant, equip: v.formId, problem: v.problem, out: out, photo: pendingPhotos[0], photos: pendingPhotos });
+          var out = !fixed && $('#outBox') && $('#outBox').checked && !$('#outBox').disabled;
+          return api('reportIssue', Object.assign({ plant: plant, equip: v.formId, problem: v.problem, out: out, photo: pendingPhotos[0], photos: pendingPhotos }, extra));
         }
-        return withMachine(v).then(function (eqId) { return api('reportIssue', { plant: plant, equip: eqId, problem: v.problem, photo: pendingPhotos[0], photos: pendingPhotos }); });
+        return withMachine(v).then(function (eqId) { return api('reportIssue', Object.assign({ plant: plant, equip: eqId, problem: v.problem, photo: pendingPhotos[0], photos: pendingPhotos }, extra)); });
       });
+  }
+  // Mark 12/17: "Already fixed" logs a problem straight into the history with its fix, closed, and emails nobody.
+  function fixedField(onForm) {
+    if (!D.alreadyFixed) return '';
+    var ex = onForm ? formEx() : null;
+    return '<div class="field fixed-box"><label class="check-line"><input type="checkbox" id="fixedBox"> Already fixed: just save it to the history (no emails)</label>' +
+      '<div id="fixedWrap" hidden>' +
+      '<div class="field"><label>What fixed it?</label><textarea name="fix" placeholder="Example: ' + (ex ? esc(ex[2]) : 'replaced relay 13K4') + '"></textarea></div>' +
+      '<div class="field"><label>What was actually wrong? <span class="hint">(optional)</span></label><input type="text" name="cause" placeholder="Example: ' + (ex ? esc(ex[1]) : 'relay contacts sticking when hot') + '"></div>' +
+      '<div class="field"><label>Fixed on</label><input type="date" name="fixedOn" value="' + D.today + '" max="' + D.today + '"></div></div></div>';
+  }
+  function alreadyFixed() { var b = $('#fixedBox'); return !!(b && b.checked); }
+  // Who a new problem will email: the machine's "Problems go to" names, else the plant's Problem alerts list
+  function mailWhoText(equipId) {
+    if (!D.alertDefault) return '';
+    if (alreadyFixed()) return '✉ No emails: it’s saved as fixed.';
+    var e = equipById(equipId), who = e && !isForm(e) && e.alertTo ? e.alertTo : (D.alertDefault[plant] || []).join(', ');
+    return who ? '✉ Will email: ' + esc(who) : '✉ Nobody is set up to get an email for this.';
+  }
+  function updateMailWho() {
+    var m = $('#mailWho'); if (!m) return;
+    var sel = sheet.querySelector('select[name=equip]'), id = sel ? sel.value : '';
+    if (id === '__form') { var f = sheet.querySelector('select[name=formId]'); id = f ? f.value : ''; }
+    m.innerHTML = mailWhoText(id);
   }
 
   function formDone(taskId) {

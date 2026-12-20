@@ -87,6 +87,7 @@
     return 'for ' + plural(Math.floor(n / 365), 'year');
   }
   function everyText(t) {
+    if (t.gauge) return 'By tank reading';
     var u = { days: 'day', workdays: 'workday', weeks: 'week', months: 'month', years: 'year' }[t.unit] || t.unit;
     if (+t.every === 1) return u === 'workday' ? 'Every workday' : 'Every ' + u;
     if (t.unit === 'months' && +t.every === 3) return 'Every 3 months (quarterly)';
@@ -96,6 +97,7 @@
 
   // Short "how often" for list rows (Ed's notes 11/29): "Grease rebar cutter · Weekly · Due Sat 12/5"
   function freqText(t) {
+    if (t.gauge) return 'By tank reading';
     var e = +t.every || 1, u = t.unit;
     if (u === 'workdays') return e === 1 ? 'Every workday' : 'Every ' + e + ' workdays';
     if (e === 1) return { days: 'Daily', weeks: 'Weekly', months: 'Monthly', years: 'Yearly' }[u] || everyText(t);
@@ -2120,11 +2122,21 @@
     var today = D.today || localToday();
     openSheet('<h3>✓ ' + esc(t.task) + '</h3><div class="sub">' + esc(equipName(t.equip)) + ' · ' + everyText(t) + '</div>' +
       (t.notes ? '<div class="notes" style="margin-bottom:6px">' + linkify(t.notes) + '</div>' : '') +
+      // 6.3 tank reading (Mark 12/17): inches on the stick -> gallons from the tank's chart; the reading sets the next check
+      (t.gauge ? '<div class="field"><label>Inches on the stick</label><input type="number" name="reading" id="gaugeIn" min="0" max="' + t.gauge.max + '" step="0.5" inputmode="decimal" placeholder="Example: 40">' +
+        '<div class="hint" id="gaugeOut" style="margin-top:4px">' + (t.gauge.last ? 'Last reading ' + t.gauge.last.toLocaleString() + ' gal. ' : '') + 'Order at ' + (t.gauge.orderAt || 0).toLocaleString() + ' gal.</div></div>' : '') +
       '<div class="field"><label>Done on</label><input type="date" name="date" value="' + today + '" max="' + today + '"></div>' +
       '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="note" placeholder="Anything worth knowing next time"></div>' +
       photoField(), function (v) {
-        return api('completeTask', { taskId: taskId, date: v.date, note: v.note, photo: pendingPhotos[0], photos: pendingPhotos });
+        if (t.gauge && (v.reading === '' || v.reading == null || isNaN(+v.reading))) throw new Error('Type the inches on the stick.');
+        return api('completeTask', { taskId: taskId, date: v.date, note: v.note, reading: t.gauge ? v.reading : undefined, photo: pendingPhotos[0], photos: pendingPhotos });
       });
+    if (t.gauge) $('#gaugeIn').addEventListener('input', function () {
+      var x = +this.value, c = t.gauge.chart, out = $('#gaugeOut');
+      if (this.value === '' || isNaN(x) || x < 0 || x > c.length) { out.textContent = 'Order at ' + (t.gauge.orderAt || 0).toLocaleString() + ' gal.'; return; }
+      var i = Math.floor(x), lo = i ? c[i - 1] : 0, g = Math.round(i >= c.length ? c[c.length - 1] : lo + (c[i] - lo) * (x - i));
+      out.innerHTML = '<b>= ' + g.toLocaleString() + ' gal</b>' + (t.gauge.orderAt && g <= t.gauge.orderAt ? ' · <span style="color:#C8102E;font-weight:700">at the order level</span>' : '');
+    });
     $('#saveBtn').textContent = 'Mark done';
     $('#saveBtn').classList.replace('btn-red', 'btn-green');
   }

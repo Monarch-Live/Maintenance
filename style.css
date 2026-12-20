@@ -597,3 +597,20 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .help-hint .hh-ok { background: rgba(255,255,255,.14); color: #fff; }
 .howto-btn.pulse { animation: helpPulse 1.6s ease-in-out infinite; border-radius: 50%; }
 @keyframes helpPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,.7); } 50% { box-shadow: 0 0 0 7px rgba(255,255,255,0); } }
+
+/* Count sheets (6.5, Mark 12/18-12/20): gaskets, mesh rolls, mesh sheets, mastic */
+.cnt-chip { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 1px 6px; margin: 2px 4px 0 0; background: var(--tan-soft); color: var(--muted); vertical-align: 2px; }
+.cnt-chip.ga { background: #E7EEF5; color: #2E4A5C; }
+.cnt-q { font-size: 22px; font-weight: 800; min-width: 54px; text-align: right; line-height: 1.1; }
+.cnt-q small { display: block; font-size: 11px; font-weight: 600; color: var(--muted); }
+.cnt-row.low { box-shadow: inset 4px 0 0 var(--red); }
+.cnt-row.low .cnt-q { color: var(--red); }
+.cnt-crow .hf-size { font-size: 18px; }
+.cnt-fr { width: 48px; text-align: center; font-weight: 800; font-size: 17px; flex: none; line-height: 1.1; }
+.cnt-fr small { display: block; font-size: 10px; font-weight: 600; color: var(--muted); }
+.hf-in.frac { width: 64px; font-size: 17px; }
+.cnt-big { font-size: 40px; font-weight: 900; margin: 8px 0; } .cnt-big span { font-size: 16px; font-weight: 600; color: var(--muted); }
+.cnt-yr { font-weight: 800; width: 44px; flex: none; }
+.cnt-ord { display: inline-block; margin: 0 12px 2px 0; font-size: 14px; white-space: nowrap; }
+.cnt-truck .walk-bar i { background: var(--amber); } .cnt-truck.full .walk-bar i { background: var(--green); } .cnt-truck.over .walk-big { color: var(--red); }
+.cnt-mail { white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font: 14px/1.45 ui-monospace, Menlo, Consolas, monospace; margin: 0; }

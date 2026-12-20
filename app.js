@@ -305,7 +305,7 @@
     // Monarch Live (Mark 12/1, 12/9): the Users tab says who sees Maintenance, Deliveries and Inventory.
     // Up to 5 buttons on the bar; with more, the last is "More" and the person picks which stay on the bar.
     var sec = D.sections || { maint: true, del: false }, allowed = tabsAllowed(), bar = barTabs(), shown = allowed.length, bdg = tabBadges();
-    var BADGE_EL = { todo: 'badgeTodo', problems: 'badgeProblems', inventory: 'badgeInv', deliveries: 'badgeDel', stock: 'badgeStock' };
+    var BADGE_EL = { todo: 'badgeTodo', problems: 'badgeProblems', inventory: 'badgeInv', deliveries: 'badgeDel', stock: 'badgeStock', counts: 'badgeCounts' };
     Object.keys(BADGE_EL).forEach(function (t) { var el = document.getElementById(BADGE_EL[t]); if (el) el.textContent = bdg[t] || ''; });
     document.querySelectorAll('#tabs button[data-tab]').forEach(function (b) {
       b.hidden = bar.indexOf(b.dataset.tab) < 0;
@@ -315,13 +315,13 @@
     $('#moreBtn').hidden = !moreTabs.length;
     $('#moreBtn').classList.toggle('on', moreTabs.indexOf(tab) >= 0);
     $('#badgeMore').textContent = moreTabs.reduce(function (n, t) { return n + (bdg[t] || 0); }, 0) || '';
-    $('#topTitle').textContent = !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' :
-      sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : 'Inventory';
+    $('#topTitle').textContent = !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' :
+      sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : sec.stock ? 'Inventory' : 'Counts';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
     $('#usageBtn').hidden = !(D.user.owner && D.usage && !D.user.noStats) || QRMODE;
     $('#howtoBtn').hidden = !D.v53 || !!D.user.contractor || QRMODE;
-    usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', hf: 'forms', hfcount: 'forms', usage: 'usage' }[top.kind] : tab);
+    usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', hf: 'forms', hfcount: 'forms', usage: 'usage', cnt: 'counts', cntcount: 'counts', cntorder: 'counts' }[top.kind] : tab);
     $('#tabs').hidden = !!D.user.contractor || shown < 2;
     document.body.classList.toggle('no-tabs', !!D.user.contractor || shown < 2);
     document.body.classList.toggle('contractor', !!D.user.contractor);
@@ -333,12 +333,16 @@
     else if (top && top.kind === 'hf') html += hfPage();
     else if (top && top.kind === 'hfcount') html += hfCountPage();
     else if (top && top.kind === 'usage') html += usagePage();
+    else if (top && top.kind === 'cnt') html += cntListPage(top.id);
+    else if (top && top.kind === 'cntcount') html += cntCountPage(top.id);
+    else if (top && top.kind === 'cntorder') html += cntOrderPage(top.id);
     else if (tab === 'runs') html += runsPage();
     else if (tab === 'todo') html += todoPage();
     else if (tab === 'equipment') html += equipmentPage();
     else if (tab === 'inventory') html += inventoryPage();
     else if (tab === 'deliveries') html += deliveriesPage();
     else if (tab === 'stock') html += stockPage();
+    else if (tab === 'counts') html += countsPage();
     else html += problemsPage();
     var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox|delSearchBox|stockSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
     view.innerHTML = html;
@@ -897,6 +901,193 @@
       '<div class="meta">Sanitary manhole hole formers · counted every January</div></span><span class="chev">›</span></button>' : '';
   }
   function hfMiniBtn() { return hfHere() && !(D.sections && D.sections.maint) ? '<button class="mini-btn" data-act="hfOpen">📋 Hole formers</button>' : ''; }
+
+  // ---- Count sheets (6.5, Mark 12/18-12/20): Matt's gasket + mesh roll count (monthly), the weekly mesh sheet count
+  // (Matt or Jayden) and the Conseal mastic skids (drivers, forklift, Larry). Users "Counts" says who gets which list.
+  // Count screen: each box starts at the last count, - / + or type, Save. Owners: buying history + Build order (emails Mark only).
+  var cntDraft = {};
+  function cntOn() { return !!(D && D.counts && D.counts.items); }
+  function cntList(name) { return cntOn() ? D.counts.lists.find(function (l) { return l.name === name; }) : null; }
+  function cntItems(name, pl) { return D.counts.items.filter(function (i) { return i.list === name && (!pl || i.plant === pl); }); }
+  function cntListsHere() { return cntOn() ? D.counts.lists.filter(function (l) { return cntItems(l.name, plant).length; }) : []; }
+  function cntFrac(q) { // 2.75 -> 2 ¾
+    if (q === null || q === undefined || q === '') return '–';
+    var w = Math.floor(q), f = Math.round((q - w) * 4), fr = ['', '¼', '½', '¾'][f] || '';
+    return fr ? (w ? w + ' ' : '') + fr : String(w);
+  }
+  function cntQty(i) { return i.step < 1 ? cntFrac(i.qty) : (i.qty === null ? '–' : i.qty); }
+  function cntLow(i) { return i.qty !== null && i.orderPoint !== null && i.qty <= i.orderPoint; }
+  function cntLast(name, pl) { // newest count on this list at this plant
+    var best = null;
+    cntItems(name, pl).forEach(function (i) { if (i.counted && (!best || i.counted > best.date)) best = { date: i.counted, by: i.by }; });
+    return best;
+  }
+  function cntDue(l, pl) { // ymd the next count is due (blank = no schedule)
+    if (!l.every) return '';
+    var last = cntLast(l.name, pl);
+    if (!last) return D.today;
+    var p = last.date.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    if (l.every === 'week') d.setUTCDate(d.getUTCDate() + 7); else d.setUTCMonth(d.getUTCMonth() + 1);
+    return d.toISOString().slice(0, 10);
+  }
+  function cntDueCount() { return cntListsHere().filter(function (l) { var due = cntDue(l, plant); return due && days(D.today, due) <= 0; }).length; }
+  function cntStatus(l, pl) {
+    var last = cntLast(l.name, pl), due = cntDue(l, pl), n = due ? days(D.today, due) : null;
+    var txt = (l.every === 'week' ? 'Weekly' : l.every === 'month' ? 'Monthly' : 'Update when it changes') +
+      (last ? ' · ' + (l.every ? 'counted ' : 'updated ') + full(last.date) + (last.by ? ' by ' + esc(last.by) : '') : ' · not counted yet');
+    var pill = n === null ? '' : n <= 0 ? '<span class="pill red">Count due</span>' : n <= 2 ? '<span class="pill amber">Due ' + (n === 1 ? 'tomorrow' : 'in ' + n + ' days') + '</span>' : '';
+    return { txt: txt, pill: pill };
+  }
+  function cntChips(i) {
+    return i.label ? i.label.split(/\s*·\s*/).map(function (c) { return '<span class="cnt-chip' + (/gauge/.test(c) ? ' ga' : '') + '">' + esc(c) + '</span>'; }).join('') : '';
+  }
+  function cntOrderFreq(i) {
+    var o = (i.orders || []).filter(function (x) { return x.q; }); if (!o.length) return 'No orders on file';
+    var last = o[o.length - 1], since = o.filter(function (x) { return days(x.d, D.today) <= 3 * 365; });
+    var txt = 'Last bought ' + monthYear(last.d) + ' (' + last.q + ')';
+    if (since.length > 1) {
+      var span = days(since[0].d, since[since.length - 1].d) / 30.4, every = Math.max(1, Math.round(span / (since.length - 1)));
+      txt += ' · ' + since.length + '× in 3 yrs, about every ' + every + ' mo';
+    } else if (since.length === 1) txt += ' · once in 3 yrs';
+    return txt;
+  }
+  function countsPage() {
+    var ls = cntListsHere();
+    var h = '<h1 class="detail-h">Counts</h1><div class="sub">' + PLANTS[plant] + (D.counts && D.counts.canOrder ? ' · tap a list to count it, see what was bought when, or build an order' : ' · tap a list to count it') + '</div>';
+    if (!ls.length) return h + '<div class="empty">Nothing to count at ' + PLANTS[plant] + '.</div>';
+    h += '<div class="card" style="margin-top:12px">' + ls.map(function (l) {
+      var st = cntStatus(l, plant), its = cntItems(l.name, plant), low = its.filter(cntLow).length;
+      return '<button class="row" data-act="cntOpen" data-id="' + esc(l.name) + '"><span class="dot' + (st.pill.indexOf('red') > 0 ? ' red' : '') + '"></span><span class="main"><div class="title">' + esc(l.title) + ' ' + st.pill + '</div>' +
+        '<div class="meta">' + its.length + ' item' + (its.length === 1 ? '' : 's') + ' · ' + st.txt + '</div></span>' +
+        (low && D.counts.canOrder ? '<span class="pill red">' + low + ' low</span>' : '') + '<span class="chev">›</span></button>';
+    }).join('') + '</div>';
+    return h;
+  }
+  function cntListPage(name) {
+    var l = cntList(name);
+    if (!l) return '<button class="back" data-act="back">‹ Back</button><div class="empty">That count isn’t on your list.</div>';
+    var its = cntItems(name, plant), st = cntStatus(l, plant), own = D.counts.canOrder;
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">' + esc(l.title) + '</h1><div class="sub">' + PLANTS[plant] + ' · ' + st.txt + ' ' + st.pill + '</div>' +
+      '<div class="hf-btns"><button class="btn btn-red" data-act="cntCount" data-id="' + esc(name) + '">' + (l.every ? 'Count now' : 'Update counts') + '</button>' +
+      (own ? '<button class="btn btn-plain" data-act="cntOrder" data-id="' + esc(name) + '">Build order</button>' : '') + '</div>';
+    if (!its.length) return h + '<div class="empty">Nothing on this list at ' + PLANTS[plant] + '.</div>';
+    h += '<div class="card">' + its.map(function (i) {
+      var prev = (i.hist || []).slice(1, 4).map(function (x) { return i.step < 1 ? cntFrac(x.q) : x.q; });
+      var meta = [];
+      if (prev.length) meta.push((l.every === 'week' ? 'Weeks before: ' : 'Before: ') + prev.join(' · '));
+      if (own && i.orderPoint !== null) meta.push('order at ' + i.orderPoint + (i.orderQty ? ', order ' + i.orderQty : ''));
+      if (own && (i.orders || []).length) meta.push(cntOrderFreq(i));
+      return '<button class="row cnt-row' + (cntLow(i) ? ' low' : '') + '" data-act="cntItem" data-id="' + esc(i.id) + '"><span class="main"><div class="title">' + esc(i.item) + ' ' + cntChips(i) + '</div>' +
+        (meta.length ? '<div class="meta">' + meta.join(' · ') + '</div>' : '') + '</span>' +
+        '<span class="cnt-q">' + cntQty(i) + (i.unit ? '<small>' + esc(i.unit) + '</small>' : '') + '</span><span class="chev">›</span></button>';
+    }).join('') + '</div>';
+    if (l.hint) h += '<div class="sub" style="margin-top:10px">' + esc(l.hint) + '</div>';
+    return h;
+  }
+  function cntItemSheet(id) {
+    var i = D.counts.items.find(function (x) { return x.id === id; }); if (!i) return;
+    var own = D.counts.canOrder, h = '<h3>' + esc(i.item) + '</h3><div class="sub">' + cntChips(i) + ' ' + PLANTS[i.plant] + '</div>' +
+      '<div class="cnt-big">' + cntQty(i) + ' <span>' + esc(i.unit || 'on hand') + '</span></div>';
+    if (own) h += '<div class="sub">' + [i.orderPoint !== null ? 'Order point ' + i.orderPoint : '', i.orderQty ? 'Order qty ' + i.orderQty : '', i.clamps ? i.clamps + ' clamp' + (i.clamps === 1 ? '' : 's') + (i.clampNo ? ' ' + esc(i.clampNo) : '') : '', i.supplier ? esc(i.supplier) : ''].filter(Boolean).join(' · ') + '</div>';
+    if (i.notes) h += '<div class="sub">' + esc(i.notes) + '</div>';
+    h += '<h2>Last counts</h2>' + ((i.hist || []).length ? '<div class="card">' + i.hist.map(function (x) {
+      return '<div class="row"><span class="main">' + full(x.d) + (x.by ? ' · ' + esc(x.by) : '') + '</span><b>' + (i.step < 1 ? cntFrac(x.q) : x.q) + '</b></div>'; }).join('') + '</div>' : '<div class="sub">Not counted in the app yet.</div>');
+    if (own) {
+      var o = (i.orders || []).slice().reverse(), yrs = {};
+      o.forEach(function (x) { var y = x.d.slice(0, 4); (yrs[y] = yrs[y] || []).push(x); });
+      h += '<h2>Bought</h2><div class="sub">' + cntOrderFreq(i) + '</div>' + (o.length ? '<div class="card cnt-buy">' + Object.keys(yrs).sort().reverse().map(function (y) {
+        return '<div class="row"><span class="cnt-yr">' + y + '</span><span class="main">' + yrs[y].map(function (x) {
+          return '<span class="cnt-ord">' + (x.note && /month only/.test(x.note) ? monthYear(x.d).slice(0, 3) : short(x.d)) + ': <b>' + x.q + '</b></span>'; }).join('') + '</span></div>';
+      }).join('') + '</div>' : '');
+    }
+    openSheet(h, function () { closeSheet(); return null; }, { wait: true });
+    $('#saveBtn').textContent = 'Done';
+    var c = sheet.querySelector('[data-act=cancel]'); if (c) c.hidden = true;
+  }
+  // The count screen keeps what's typed on this phone until it's saved
+  function cntKey(name) { return 'monarch_cnt_' + name + '_' + plant; }
+  function cntDraftGet(name) {
+    var k = cntKey(name);
+    if (!cntDraft[k]) { try { cntDraft[k] = JSON.parse(store(k) || 'null'); } catch (e) { cntDraft[k] = null; } }
+    if (!cntDraft[k]) cntDraft[k] = { vals: {} };
+    return cntDraft[k];
+  }
+  function cntDraftSave(name) { try { localStorage.setItem(cntKey(name), JSON.stringify(cntDraftGet(name))); } catch (e) { /* fine */ } }
+  function cntVal(name, i) { var d = cntDraftGet(name); return i.id in d.vals ? d.vals[i.id] : i.qty; }
+  function cntCountPage(name) {
+    var l = cntList(name); if (!l) return cntListPage(name);
+    var its = cntItems(name, plant), d = cntDraftGet(name), changed = its.filter(function (i) { return i.id in d.vals && d.vals[i.id] !== i.qty; }).length;
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">' + (l.every ? 'Count: ' : 'Update: ') + esc(l.title) + '</h1>' +
+      '<div class="sub">' + PLANTS[plant] + ' · each box starts at the last count. Use − / + or type the number.' + (l.hint ? ' ' + esc(l.hint) : '') + '</div><div class="card" style="margin-top:12px">';
+    h += its.map(function (i) {
+      var v = cntVal(name, i), ch = i.id in d.vals && d.vals[i.id] !== i.qty, prev = (i.hist || []).slice(0, 3);
+      return '<div class="row hf-crow cnt-crow' + (ch ? ' ok' : '') + '"><span class="main"><div class="hf-size">' + esc(i.item) + '</div>' +
+        (i.label ? '<div>' + cntChips(i) + '</div>' : '') +
+        '<div class="meta">' + (prev.length ? (l.every === 'week' ? 'Last weeks: ' : 'Last: ') + prev.map(function (x) { return i.step < 1 ? cntFrac(x.q) : x.q; }).join(' · ') : i.qty !== null ? 'Now: ' + cntQty(i) : 'Not counted yet') + (i.unit && (prev.length || i.qty !== null) ? ' ' + esc(i.unit) : '') + '</div></span>' +
+        '<button class="hf-step" data-act="cntStep" data-id="' + esc(i.id) + '" data-d="-1" aria-label="Less">−</button>' +
+        '<input class="hf-in' + (i.step < 1 ? ' frac' : '') + '" type="number" inputmode="' + (i.step < 1 ? 'decimal' : 'numeric') + '" min="0" step="' + i.step + '" data-cnt="' + esc(i.id) + '" data-list="' + esc(name) + '" value="' + (v === null || v === undefined ? '' : v) + '" placeholder="?" aria-label="' + esc(i.item) + ' count">' +
+        '<button class="hf-step" data-act="cntStep" data-id="' + esc(i.id) + '" data-d="1" aria-label="More">+</button>' +
+        (i.step < 1 ? '<span class="cnt-fr" data-fr="' + esc(i.id) + '">' + cntFrac(v) + '<small>skids</small></span>' : '') + '</div>';
+    }).join('') + '</div>';
+    h += '<div class="stock-savebar"><button class="btn btn-red btn-block" data-act="cntSave" data-id="' + esc(name) + '">Save' + (changed ? ' (' + changed + ' changed)' : '') + '</button></div>';
+    return h;
+  }
+  function cntSaveCount(name) {
+    var its = cntItems(name, plant), d = cntDraftGet(name), l = cntList(name);
+    var counts = its.map(function (i) { var v = cntVal(name, i); return v === null || v === undefined || v === '' ? null : { id: i.id, qty: v }; }).filter(Boolean);
+    if (!l.every) counts = counts.filter(function (c) { return c.id in d.vals; }); // mastic: just what was changed
+    var blank = its.length - its.filter(function (i) { var v = cntVal(name, i); return v !== null && v !== undefined && v !== ''; }).length;
+    var send = function () {
+      if (!counts.length) { toast('Nothing changed.', true); return; }
+      showBusy('Saving…');
+      api('cntSave', { list: name, plant: plant, counts: counts }).then(function (r) {
+        hideBusy(); delete cntDraft[cntKey(name)]; try { localStorage.removeItem(cntKey(name)); } catch (e) { /* fine */ }
+        stack.pop(); render(); window.scrollTo(0, 0); toast('✓ ' + r.message);
+      }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
+    };
+    if (l.every && blank) {
+      openSheet('<h3>Save the count?</h3><div class="sub">' + blank + ' line' + (blank === 1 ? ' is' : 's are') + ' blank and won’t be saved.</div>', function () { closeSheet(); send(); return null; }, { wait: true });
+      $('#saveBtn').textContent = 'Save anyway'; return;
+    }
+    send();
+  }
+  // Owners: build an order (mastic counts up to a truckload). Emailed to Mark only, then logged as ordered.
+  var cntOrd = {};
+  function cntOrderQty(i, l) { if (i.id in cntOrd) return cntOrd[i.id]; return i.orderQty && (l.prefill === 'all' || cntLow(i)) ? i.orderQty : 0; }
+  function cntOrderPage(name) {
+    var l = cntList(name); if (!l || !D.counts.canOrder) return cntListPage(name);
+    var its = cntItems(name), tot = its.reduce(function (s, i) { return s + cntOrderQty(i, l); }, 0), tk = D.counts.truckSkids;
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">' + esc(l.title) + ' order</h1>' +
+      '<div class="sub">' + (l.truck ? 'Fill a truck. ' : 'Starts with the order qty for everything at or below its order point. ') + 'It’s emailed to you only (' + esc(D.counts.orderTo || 'Count order email not set') + '), ready to copy to the supplier.</div>';
+    if (l.truck) h += '<div class="walk-card cnt-truck' + (tot === tk ? ' full' : tot > tk ? ' over' : '') + '"><div class="walk-big">' + tot + ' <span>of ' + tk + ' skids</span></div><div class="walk-bar"><i style="width:' + Math.min(100, Math.round(tot / tk * 100)) + '%"></i></div>' +
+      (D.counts.winter ? '<div class="sub">Winter: 1 1/4" and 1 1/2" go out as CS-202.</div>' : '') + '</div>';
+    h += '<div class="card" style="margin-top:12px">' + its.map(function (i) {
+      var q = cntOrderQty(i, l);
+      return '<div class="row hf-crow' + (q ? ' ok' : '') + '"><span class="main"><div class="hf-size">' + esc(i.item) + (l.truck ? ' <span class="cnt-chip">' + i.plant + '</span>' : '') + '</div>' +
+        '<div class="meta">Have ' + cntQty(i) + (cntLow(i) ? ' <span class="pill red">low</span>' : '') + ' · ' + cntOrderFreq(i) + '</div></span>' +
+        '<button class="hf-step" data-act="cntOq" data-id="' + esc(i.id) + '" data-d="-1" aria-label="Less">−</button>' +
+        '<input class="hf-in" type="number" inputmode="numeric" min="0" data-cntoq="' + esc(i.id) + '" value="' + q + '" aria-label="' + esc(i.item) + ' to order">' +
+        '<button class="hf-step" data-act="cntOq" data-id="' + esc(i.id) + '" data-d="1" aria-label="More">+</button></div>';
+    }).join('') + '</div>';
+    var lines = its.filter(function (i) { return cntOrderQty(i, l) > 0; }).map(function (i) { return cntOrderQty(i, l) + ' - ' + i.orderAs; });
+    h += '<h2>Email you’ll get</h2><pre class="cnt-mail">Good Afternoon,\nI would like to place an order for the following items:\n' + esc(lines.join('\n') || '(nothing yet)') + '\n\n' + (l.truck ? 'Let me know when we can pick this up.' : 'Thank you.') + '</pre>';
+    h += '<div class="stock-savebar"><button class="btn btn-red btn-block" data-act="cntSend" data-id="' + esc(name) + '"' + (lines.length ? '' : ' disabled') + '>Email me this order' + (l.truck ? ' (' + tot + ' skids)' : '') + '</button></div>';
+    return h;
+  }
+  function cntSendOrder(name) {
+    var l = cntList(name), its = cntItems(name);
+    var lines = its.map(function (i) { return { id: i.id, qty: cntOrderQty(i, l) }; }).filter(function (x) { return x.qty > 0; });
+    var tot = lines.reduce(function (s, x) { return s + x.qty; }, 0);
+    openSheet('<h3>Email you this order?</h3><div class="sub">' + (l.truck && tot !== D.counts.truckSkids ? '<b>' + tot + ' skids, not ' + D.counts.truckSkids + '.</b> ' : '') +
+      'It goes to ' + esc(D.counts.orderTo) + ' only and is logged as ordered today.</div>', function () {
+      closeSheet(); showBusy('Sending…');
+      api('cntOrder', { list: name, lines: lines }).then(function (r) {
+        hideBusy(); cntOrd = {}; stack.pop(); render(); window.scrollTo(0, 0); toast('✓ ' + r.message);
+      }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
+      return null;
+    }, { wait: true });
+    $('#saveBtn').textContent = 'Email it';
+  }
 
   function equipRow(e) {
     var st = equipStatus(e.id);
@@ -2872,13 +3063,13 @@
   }, 30000);
 
   // ---- bottom bar: up to 5 buttons. With more sections than that, the last one is "More" (Mark 12/9).
-  var TAB_ORDER = ['runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock'];
-  var TAB_NAMES = { runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory' };
+  var TAB_ORDER = ['runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock', 'counts'];
+  var TAB_NAMES = { runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory', counts: 'Counts' };
   var BAR_MAX = 5;
   function tabsAllowed() {
     var s = (D && D.sections) || { maint: true };
     if (D && D.user && D.user.contractor) return [];
-    return TAB_ORDER.filter(function (t) { return t === 'runs' ? !!s.runs : t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : s.maint !== false; });
+    return TAB_ORDER.filter(function (t) { return t === 'runs' ? !!s.runs : t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : t === 'counts' ? !!s.counts : s.maint !== false; });
   }
   function barPick() { var p = null; try { p = JSON.parse(store('monarch_bar') || 'null'); } catch (e) { p = null; } return Array.isArray(p) ? p : ['todo', 'inventory', 'deliveries', 'stock']; }
   // PC screens (Mark 12/9): a side menu down the left instead of the bottom bar, with room for every tab, so no "More".
@@ -2896,7 +3087,7 @@
   function tabBadges() {
     return { todo: tasksHere().filter(function (t) { return taskState(t).n < 0; }).length + (D.sections && D.sections.maint === false ? 0 : formsToFix().length), problems: openIssuesHere().length,
              inventory: D.parts ? needsOrder().length : 0, deliveries: D.sections && D.sections.del ? unclaimedHere().length : 0,
-             stock: D.stock ? stockRequests().length : 0 };
+             stock: D.stock ? stockRequests().length : 0, counts: cntOn() ? cntDueCount() : 0 };
   }
   function formMore() {
     var all = tabsAllowed(), bar = barTabs(), b = tabBadges(), hidden = all.filter(function (t) { return bar.indexOf(t) < 0; });
@@ -3120,6 +3311,18 @@
       case 'done': if (hfIsTask(id)) hfOpen(); else if (pending['completeTask:' + id]) toast('Still sending that one…'); else formDone(id); break;
       case 'task': if (hfIsTask(id)) hfOpen(); else formTaskInfo(id); break;
       case 'hfOpen': go('hf'); break;
+      case 'cntOpen': go('cnt', id); break;
+      case 'cntCount': go('cntcount', id); break;
+      case 'cntOrder': cntOrd = {}; go('cntorder', id); break;
+      case 'cntItem': cntItemSheet(id); break;
+      case 'cntSave': cntSaveCount(id); break;
+      case 'cntSend': cntSendOrder(id); break;
+      case 'cntStep': (function () {
+        var i = D.counts.items.find(function (x) { return x.id === id; }); if (!i) return;
+        var d = cntDraftGet(i.list), v = cntVal(i.list, i); d.vals[id] = Math.max(0, Math.round(((v || 0) + Number(el.dataset.d) * i.step) * 4) / 4); cntDraftSave(i.list); render(); })(); break;
+      case 'cntOq': (function () {
+        var i = D.counts.items.find(function (x) { return x.id === id; }); if (!i) return;
+        cntOrd[id] = Math.max(0, cntOrderQty(i, cntList(i.list)) + Number(el.dataset.d)); render(); })(); break;
       case 'hfCount': go('hfcount'); break;
       case 'hfMh': hfMh = id; store('monarch_hfmh', id); render(); break;
       case 'hfChg': hfChg = !hfChg; store('monarch_hfchg', hfChg ? '1' : '0'); render(); break;
@@ -3217,12 +3420,23 @@
       hd.vals[ev.target.dataset.hf] = hv; hd.ticked[ev.target.dataset.hf] = 1; hfDraftSave();
       var row = ev.target.closest('.hf-crow'); if (row) row.classList.add('ok');
     }
+    if (ev.target.dataset && ev.target.dataset.cnt && cntOn()) { // 6.5 count screen box typed in
+      var ci = D.counts.items.find(function (x) { return x.id === ev.target.dataset.cnt; });
+      if (ci) {
+        var cd = cntDraftGet(ci.list), cv = ev.target.value === '' ? null : Math.max(0, Math.round(Number(ev.target.value) / ci.step) * ci.step);
+        cd.vals[ci.id] = cv; cntDraftSave(ci.list);
+        var crow = ev.target.closest('.cnt-crow'); if (crow) crow.classList.toggle('ok', cv !== ci.qty);
+        var fr = view.querySelector('[data-fr="' + ci.id + '"]'); if (fr) fr.innerHTML = cntFrac(cv) + '<small>skids</small>';
+      }
+    }
+    if (ev.target.dataset && ev.target.dataset.cntoq && cntOn()) { cntOrd[ev.target.dataset.cntoq] = Math.max(0, Math.round(Number(ev.target.value) || 0)); }
     if (ev.target.dataset && ev.target.dataset.rvv && review) { var rr = review.rows.find(function (r) { return r.id === ev.target.dataset.rvv; }); if (rr) rr.value = ev.target.value; }
   });
   view.addEventListener('change', function (ev) {
     var t = ev.target;
     if (t.dataset && t.dataset.rv && review) { var rr = review.rows.find(function (r) { return r.id === t.dataset.rv; }); if (rr) { rr.on = t.checked; render(); } }
     if (t.id === 'rvDate' && review) { review.date = t.value || review.date; render(); }
+    if (t.dataset && t.dataset.cntoq) render(); // 6.5 order screen: total + email text catch up
   });
   sheet.addEventListener('input', function (ev) {
     if (ev.target.id !== 'delPickBox') return;

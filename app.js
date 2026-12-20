@@ -1164,14 +1164,13 @@
   }
 
   // ---- 5.3 first-open prompts, one at a time: pop-ups waiting for this person, then the how-to video, then the phone number
-  var noticeShown = {}, videoAsked = false, vidOpen = false;
+  var noticeShown = {}, vidOpen = false;
   function nextPrompt() {
     if (document.getElementById('splash')) { setTimeout(nextPrompt, 300); return; } // after the loading screen
     if (QRMODE || !D || !D.user || D.user.contractor || D.offline || !sheetWrap.hidden || vidOpen || viewer) return;
     var fresh = (D.notices || []).filter(function (n) { return !noticeShown[n.id]; });
     if (fresh.length) { showNotices(fresh); return; }
-    var vk = D.user.video;
-    if (!videoAsked && D.v53 && (vk === 'full' || vk === 'short') && !D.user.videoSeen && store('monarch_vid_' + TOKEN) !== '1') { videoAsked = true; showVideo(vk, true); return; }
+    if (!hintDone && D.user.helpHint && !D.user.videoSeen && showHelpHint()) return; // 6.4: no autoplay, just point at the ▶ button
     maybeAskPhone();
   }
   // "What you requested showed up" / "Count is in" (Mark 12/11, 12/12): shown once, the next time the app opens
@@ -1187,44 +1186,95 @@
     afterSheet = function () { nextPrompt(); };
     api('noticeSeen', { ids: list.map(function (n) { return n.id; }) }).catch(function () { /* shown; fine */ });
   }
-  // How-to video (Mark 12/12): Users "How-to video" Full (managers) / Short (forklift drivers, office) / None plays on the first open;
-  // the ▶ button at the top plays it again any time. Owners can pick either one.
-  var VIDEOS = { full: { src: 'video/how-to-full.mp4', poster: 'video/how-to-full.jpg', len: 'about 5 minutes', name: 'Full how-to' },
-                 short: { src: 'video/how-to-short.mp4', poster: 'video/how-to-short.jpg', len: 'about 3 minutes', name: 'Quick start' } };
-  function myVideo() { var k = D && D.user.video; return k === 'full' || k === 'short' ? k : (D && D.sections && D.sections.maint !== false ? 'full' : 'short'); }
-  function showVideo(kind, first) {
+  // Help videos (Mark 12/18): nothing plays by itself. The ▶ button at the top opens a list of short videos for the parts of
+  // the app this person can use (a 1-minute quick look first, the whole how-to last). A "Help videos are here" hint shows
+  // on the first few opens (Settings "Help hint opens") and stops once they open the list.
+  var HELP = [
+    { k: 'overview', t: 'Quick look at Monarch Live', d: 'What the app does, in about a minute', len: '1:11', on: function () { return true; } },
+    { k: 'phone', t: 'Put it on your phone', d: 'Your link, then Add to Home Screen', len: '0:14', on: function () { return true; } },
+    { k: 'pc', t: 'Install it on a PC', d: 'Chrome or Edge, so it opens like a program', len: '0:30', on: function () { return true; } },
+    { k: 'todo', t: 'Your To-do list', d: 'What\u2019s due, checking things off, notes', len: '0:37', on: function (s) { return s.maint; } },
+    { k: 'hoists', t: 'Hoist inspections', d: 'Scan each hoist, the hoist map', len: '0:35', on: function (s) { return s.maint; } },
+    { k: 'problems', t: 'Report a problem, then close it out', d: 'One line and a photo; record the fix', len: '0:32', on: function (s) { return s.maint; } },
+    { k: 'equipment', t: 'Equipment pages and drawings', d: 'Past fixes, drawings, paddle changes', len: '0:36', on: function (s) { return s.maint; } },
+    { k: 'forms', t: 'Forms that need repair', d: 'Report a form, out of service', len: '0:22', on: function (s) { return s.maint; } },
+    { k: 'holeformers-count', t: 'Hole former count', d: 'The January count, Request more', len: '0:20', on: function (s) { return s.maint && s.hf; } },
+    { k: 'parts', t: 'Parts and ordering', d: 'Counts, Request order, running low', len: '0:37', on: function (s) { return s.maint; } },
+    { k: 'deliveries', t: 'Incoming deliveries', d: 'Something came in, unclaimed', len: '0:40', on: function (s) { return s.del; } },
+    { k: 'stock', t: 'Yard stock', d: 'Fix a count, count wanted, damaged piece', len: '0:54', on: function (s) { return s.stock; } },
+    { k: 'holeformers', t: 'Hole formers', d: 'See the count, Request more', len: '0:14', on: function (s) { return !s.maint && s.hf; } },
+    { k: 'truck-runs', t: 'Truck runs', d: 'Today and tomorrow for every driver', len: '0:39', on: function (s) { return s.owner; }, wide: true },
+    { k: 'full', t: 'The whole how-to', d: 'Everything above in one video', len: '5:45', on: function (s) { return s.owner || (s.maint && s.video !== 'short'); } },
+    { k: 'quick-start', t: 'The whole quick start', d: 'For drivers and the office', len: '3:09', on: function (s) { return s.owner || !s.maint || s.video === 'short'; } }
+  ];
+  function helpList() {
+    var sec = D.sections || {}, u = D.user || {};
+    var s = { maint: sec.maint !== false, del: !!sec.del, stock: !!sec.stock, owner: !!u.owner, video: u.video,
+              hf: !!(typeof hfOn === 'function' && hfOn() && (u.plants || []).indexOf(D.hf.plant) >= 0) };
+    return HELP.filter(function (h) { return h.on(s); });
+  }
+  function helpSeen(k) { return store('monarch_help_' + k) === '1'; }
+  function showVideo() { // the ▶ button: the Help videos list
     if (vidOpen) return;
-    kind = kind || myVideo();
-    var v = VIDEOS[kind]; if (!v) return;
-    vidOpen = true;
+    vidOpen = true; hideHelpHint();
+    if (!D.user.videoSeen) { D.user.videoSeen = true; D.user.helpHint = false; api('videoSeen', {}).catch(function () { /* fine */ }); }
     var wrap = document.createElement('div'); wrap.className = 'vid-wrap'; wrap.id = 'vidWrap';
-    var pick = !first && D.user.owner ? '<div class="seg vid-pick">' + ['full', 'short'].map(function (k) {
-      return '<button type="button" data-vk="' + k + '" class="' + (k === kind ? 'on' : '') + '">' + VIDEOS[k].name + '</button>'; }).join('') + '</div>' : '';
-    wrap.innerHTML = '<div class="vid-box" role="dialog" aria-modal="true" aria-label="How-to video">' +
-      '<div class="vid-h"><b>' + (first ? 'Welcome to Monarch Live' : 'How to use Monarch Live') + '</b><button type="button" class="vid-x" aria-label="Close">&times;</button></div>' +
-      (first ? '<div class="vid-sub">Watch this video (' + v.len + ') to get the most out of the app. You can play it again any time with the ▶ button at the top.</div>' : pick) +
-      '<video id="vid" controls playsinline preload="metadata" poster="' + v.poster + '"><source src="' + v.src + '" type="video/mp4"></video>' +
-      '<button type="button" class="btn btn-plain btn-block vid-close">' + (first ? 'Not now' : 'Close') + '</button></div>';
+    wrap.innerHTML = '<div class="vid-box" role="dialog" aria-modal="true" aria-label="Help videos">' +
+      '<div class="vid-h"><b id="vidTitle">Help videos</b><button type="button" class="vid-x" aria-label="Close">&times;</button></div>' +
+      '<div class="vid-body" id="vidBody"></div></div>';
     document.body.appendChild(wrap);
-    var vid = $('#vid', wrap), played = false;
-    vid.addEventListener('playing', function () { $('.vid-close', wrap).textContent = 'Close'; });
-    vid.addEventListener('timeupdate', function () { if (vid.currentTime > 5) played = true; }); // watched a bit: counts as seen
-    if (first) { var pr = vid.play(); if (pr && pr.catch) pr.catch(function () { /* phones want a tap first: the play button is right there */ }); }
-    var close = function () {
-      try { vid.pause(); } catch (e) { /* fine */ }
+    var body = $('#vidBody', wrap), title = $('#vidTitle', wrap);
+    function list() {
+      title.textContent = 'Help videos';
+      body.innerHTML = '<div class="vid-sub">Short videos on the parts of the app you use. Tap one to play it.</div><div class="help-list">' +
+        helpList().map(function (h) {
+          return '<button type="button" class="help-row' + (h.k === 'full' || h.k === 'quick-start' ? ' whole' : '') + '" data-hk="' + h.k + '">' +
+            '<span class="help-thumb' + (h.wide ? ' wide' : '') + '" style="background-image:url(video/help/' + h.k + '.jpg)"><i>▶</i></span>' +
+            '<span class="help-txt"><b>' + esc(h.t) + '</b><small>' + esc(h.d) + '</small></span>' +
+            '<span class="help-len">' + (helpSeen(h.k) ? '<em>✓</em>' : '') + h.len + '</span></button>';
+        }).join('') + '</div><button type="button" class="btn btn-plain btn-block vid-close">Close</button>';
+      $('.vid-close', body).onclick = close;
+    }
+    function play(k) {
+      var h = HELP.filter(function (x) { return x.k === k; })[0]; if (!h) return;
+      title.textContent = h.t;
+      body.innerHTML = '<video id="vid" controls playsinline autoplay preload="metadata" poster="video/help/' + k + '.jpg"><source src="video/help/' + k + '.mp4" type="video/mp4"></video>' +
+        '<button type="button" class="btn btn-plain btn-block vid-back">\u2039 All help videos</button>';
+      var vid = $('#vid', body);
+      vid.addEventListener('timeupdate', function () { if (vid.currentTime > 5) store('monarch_help_' + k, '1'); });
+      var pr = vid.play(); if (pr && pr.catch) pr.catch(function () { /* the play button is right there */ });
+      $('.vid-back', body).onclick = function () { try { vid.pause(); } catch (e) { /* fine */ } list(); };
+    }
+    function close() {
+      var v = $('#vid', wrap); if (v) try { v.pause(); } catch (e) { /* fine */ }
       wrap.remove(); vidOpen = false;
-      if (first && played) { // watched (or started): don't show it on its own again
-        store('monarch_vid_' + TOKEN, '1'); D.user.videoSeen = true;
-        api('videoSeen', {}).catch(function () { /* fine */ });
-      }
-      if (first) setTimeout(nextPrompt, 350);
-    };
-    $('.vid-x', wrap).onclick = close; $('.vid-close', wrap).onclick = close;
+    }
+    $('.vid-x', wrap).onclick = close;
     wrap.addEventListener('click', function (ev) {
       if (ev.target === wrap) close();
-      var b = ev.target.closest('[data-vk]'); if (b && b.dataset.vk !== kind) { close(); showVideo(b.dataset.vk, false); }
+      var b = ev.target.closest('[data-hk]'); if (b) play(b.dataset.hk);
     });
+    list();
   }
+  // "Help videos are here": a small note by the ▶ button, a few opens only (counted on the Users tab)
+  var hintDone = false;
+  function showHelpHint() {
+    hintDone = true;
+    var btn = $('#howtoBtn'); if (!btn || btn.hidden) return false;
+    var tip = document.createElement('div'); tip.className = 'help-hint'; tip.id = 'helpHint'; tip.setAttribute('role', 'status');
+    tip.innerHTML = '<b>Help videos are here</b><span>Short videos on how to use the app. Tap \u25B6 up here any time.</span>' +
+      '<div class="hh-btns"><button type="button" class="hh-show">Show me</button><button type="button" class="hh-ok">OK</button></div>';
+    document.body.appendChild(tip);
+    var r = btn.getBoundingClientRect();
+    tip.style.top = (r.bottom + 10) + 'px'; tip.style.right = Math.max(8, window.innerWidth - r.right - 6) + 'px';
+    tip.style.setProperty('--arrow', Math.max(14, window.innerWidth - r.right + r.width / 2 - Math.max(8, window.innerWidth - r.right - 6) - 7) + 'px');
+    btn.classList.add('pulse');
+    $('.hh-show', tip).onclick = function () { showVideo(); };
+    $('.hh-ok', tip).onclick = function () { hideHelpHint(); setTimeout(nextPrompt, 250); };
+    api('helpHint', {}).catch(function () { /* fine */ });
+    return true;
+  }
+  function hideHelpHint() { var t = $('#helpHint'); if (t) t.remove(); var b = $('#howtoBtn'); if (b) b.classList.remove('pulse'); }
   // Count missing (Mark 12/12): a stage sticker with no job quantity. Photo + pick a PM; the PM is emailed and answers
   // from the email; the driver gets a pop-up with the count the next time they open the app.
   // Damaged piece in the yard (Mark 12/12, mainly truck drivers): photo, plant, tap where it is on the aerial photo.
@@ -3131,7 +3181,7 @@
       case 'damage': if (!sheetWrap.hidden) closeSheet(); formDamage(); break;
       case 'yardProblem': formYardProblem(); break;
       case 'countAsk': showCountAsk(id); break;
-      case 'howto': showVideo(null, false); break;
+      case 'howto': showVideo(); break;
       case 'delAdd': formDelAdd(); break;
       case 'delOpen': formDelivery(id); break;
       case 'delPick': formDelReceive(id); break;
@@ -3179,7 +3229,7 @@
     var words = ev.target.value.trim().toLowerCase().split(/\s+/);
     sheet.querySelectorAll('.pick-list [data-text]').forEach(function (b) { b.hidden = !words.every(function (w) { return b.dataset.text.indexOf(w) >= 0; }); });
   });
-  $('#howtoBtn').addEventListener('click', function () { showVideo(null, false); });
+  $('#howtoBtn').addEventListener('click', function () { showVideo(); });
   $('#refreshBtn').addEventListener('click', function () { load(false); if (stack.length && stack[stack.length - 1].kind === 'usage') fetchUsage(); });
   $('#usageBtn').addEventListener('click', function () { if (!stack.length || stack[stack.length - 1].kind !== 'usage') go('usage'); fetchUsage(); });
   document.addEventListener('visibilitychange', function () {

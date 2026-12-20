@@ -87,6 +87,7 @@
     return 'for ' + plural(Math.floor(n / 365), 'year');
   }
   function everyText(t) {
+    if (t.gauge) return 'By tank reading';
     var u = { days: 'day', workdays: 'workday', weeks: 'week', months: 'month', years: 'year' }[t.unit] || t.unit;
     if (+t.every === 1) return u === 'workday' ? 'Every workday' : 'Every ' + u;
     if (t.unit === 'months' && +t.every === 3) return 'Every 3 months (quarterly)';
@@ -96,6 +97,7 @@
 
   // Short "how often" for list rows (Ed's notes 11/29): "Grease rebar cutter · Weekly · Due Sat 12/5"
   function freqText(t) {
+    if (t.gauge) return 'By tank reading';
     var e = +t.every || 1, u = t.unit;
     if (u === 'workdays') return e === 1 ? 'Every workday' : 'Every ' + e + ' workdays';
     if (e === 1) return { days: 'Daily', weeks: 'Weekly', months: 'Monthly', years: 'Yearly' }[u] || everyText(t);
@@ -303,7 +305,7 @@
     // Monarch Live (Mark 12/1, 12/9): the Users tab says who sees Maintenance, Deliveries and Inventory.
     // Up to 5 buttons on the bar; with more, the last is "More" and the person picks which stay on the bar.
     var sec = D.sections || { maint: true, del: false }, allowed = tabsAllowed(), bar = barTabs(), shown = allowed.length, bdg = tabBadges();
-    var BADGE_EL = { todo: 'badgeTodo', problems: 'badgeProblems', inventory: 'badgeInv', deliveries: 'badgeDel', stock: 'badgeStock' };
+    var BADGE_EL = { todo: 'badgeTodo', problems: 'badgeProblems', inventory: 'badgeInv', deliveries: 'badgeDel', stock: 'badgeStock', counts: 'badgeCounts' };
     Object.keys(BADGE_EL).forEach(function (t) { var el = document.getElementById(BADGE_EL[t]); if (el) el.textContent = bdg[t] || ''; });
     document.querySelectorAll('#tabs button[data-tab]').forEach(function (b) {
       b.hidden = bar.indexOf(b.dataset.tab) < 0;
@@ -313,13 +315,13 @@
     $('#moreBtn').hidden = !moreTabs.length;
     $('#moreBtn').classList.toggle('on', moreTabs.indexOf(tab) >= 0);
     $('#badgeMore').textContent = moreTabs.reduce(function (n, t) { return n + (bdg[t] || 0); }, 0) || '';
-    $('#topTitle').textContent = !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' :
-      sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : 'Inventory';
+    $('#topTitle').textContent = !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' :
+      sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : sec.stock ? 'Inventory' : 'Counts';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
     $('#usageBtn').hidden = !(D.user.owner && D.usage && !D.user.noStats) || QRMODE;
     $('#howtoBtn').hidden = !D.v53 || !!D.user.contractor || QRMODE;
-    usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', hf: 'forms', hfcount: 'forms', usage: 'usage' }[top.kind] : tab);
+    usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', hf: 'forms', hfcount: 'forms', usage: 'usage', cnt: 'counts', cntcount: 'counts', cntorder: 'counts' }[top.kind] : tab);
     $('#tabs').hidden = !!D.user.contractor || shown < 2;
     document.body.classList.toggle('no-tabs', !!D.user.contractor || shown < 2);
     document.body.classList.toggle('contractor', !!D.user.contractor);
@@ -331,12 +333,16 @@
     else if (top && top.kind === 'hf') html += hfPage();
     else if (top && top.kind === 'hfcount') html += hfCountPage();
     else if (top && top.kind === 'usage') html += usagePage();
+    else if (top && top.kind === 'cnt') html += cntListPage(top.id);
+    else if (top && top.kind === 'cntcount') html += cntCountPage(top.id);
+    else if (top && top.kind === 'cntorder') html += cntOrderPage(top.id);
     else if (tab === 'runs') html += runsPage();
     else if (tab === 'todo') html += todoPage();
     else if (tab === 'equipment') html += equipmentPage();
     else if (tab === 'inventory') html += inventoryPage();
     else if (tab === 'deliveries') html += deliveriesPage();
     else if (tab === 'stock') html += stockPage();
+    else if (tab === 'counts') html += countsPage();
     else html += problemsPage();
     var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox|delSearchBox|stockSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
     view.innerHTML = html;
@@ -899,6 +905,225 @@
   function hfGroup() { return hfHere() ? '<div class="group-h">Sanitary hole formers</div><div class="card">' + hfRowBtn() + '</div>' : ''; }
   function hfMiniBtn() { return hfHere() && !(D.sections && D.sections.maint) ? '<button class="mini-btn" data-act="hfOpen">📋 Sanitary hole formers</button>' : ''; }
 
+  // ---- Count sheets (6.5, Mark 12/18-12/20): Matt's gasket + mesh roll count (monthly), the weekly mesh sheet count
+  // (Matt or Jayden) and the Conseal mastic skids (drivers, forklift, Larry). Users "Counts" says who gets which list.
+  // Count screen: each box starts at the last count, - / + or type, Save. Owners: buying history + Build order (emails Mark only).
+  var cntDraft = {};
+  function cntOn() { return !!(D && D.counts && D.counts.items); }
+  function cntList(name) { return cntOn() ? D.counts.lists.find(function (l) { return l.name === name; }) : null; }
+  function cntItems(name, pl) { return D.counts.items.filter(function (i) { return i.list === name && (!pl || i.plant === pl); }); }
+  function cntListsHere() { return cntOn() ? D.counts.lists.filter(function (l) { return cntItems(l.name, plant).length; }) : []; }
+  function cntFrac(q) { // 2.75 -> 2 ¾
+    if (q === null || q === undefined || q === '') return '–';
+    var w = Math.floor(q), f = Math.round((q - w) * 4), fr = ['', '¼', '½', '¾'][f] || '';
+    return fr ? (w ? w + ' ' : '') + fr : String(w);
+  }
+  function cntQty(i) { return i.step < 1 ? cntFrac(i.qty) : (i.qty === null ? '–' : i.qty); }
+  function cntLow(i) { return i.qty !== null && i.orderPoint !== null && i.qty <= i.orderPoint; }
+  function cntLast(name, pl) { // newest count on this list at this plant
+    var best = null;
+    cntItems(name, pl).forEach(function (i) { if (i.counted && (!best || i.counted > best.date)) best = { date: i.counted, by: i.by }; });
+    return best;
+  }
+  function cntDue(l, pl) { // ymd the next count is due (blank = no schedule)
+    if (!l.every) return '';
+    var last = cntLast(l.name, pl);
+    if (!last) return D.today;
+    var p = last.date.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    if (l.every === 'week') d.setUTCDate(d.getUTCDate() + 7); else d.setUTCMonth(d.getUTCMonth() + 1);
+    return d.toISOString().slice(0, 10);
+  }
+  function cntDueCount() { return cntListsHere().filter(function (l) { var due = cntDue(l, plant); return due && days(D.today, due) <= 0; }).length; }
+  function cntStatus(l, pl) {
+    var last = cntLast(l.name, pl), due = cntDue(l, pl), n = due ? days(D.today, due) : null;
+    var txt = (l.every === 'week' ? 'Weekly' : l.every === 'month' ? 'Monthly' : 'Update when it changes') +
+      (last ? ' · ' + (l.every ? 'counted ' : 'updated ') + full(last.date) + (last.by ? ' by ' + esc(last.by) : '') : ' · not counted yet');
+    var pill = n === null ? '' : n <= 0 ? '<span class="pill red">Count due</span>' : n <= 2 ? '<span class="pill amber">Due ' + (n === 1 ? 'tomorrow' : 'in ' + n + ' days') + '</span>' : '';
+    return { txt: txt, pill: pill };
+  }
+  function cntChips(i) {
+    return i.label ? i.label.split(/\s*·\s*/).map(function (c) { return '<span class="cnt-chip' + (/gauge/.test(c) ? ' ga' : '') + '">' + esc(c) + '</span>'; }).join('') : '';
+  }
+  function cntOrderFreq(i) {
+    var o = (i.orders || []).filter(function (x) { return x.q; }); if (!o.length) return 'No orders on file';
+    var last = o[o.length - 1], since = o.filter(function (x) { return days(x.d, D.today) <= 3 * 365; });
+    var txt = 'Last bought ' + monthYear(last.d) + ' (' + last.q + ')';
+    if (since.length > 1) {
+      var span = days(since[0].d, since[since.length - 1].d) / 30.4, every = Math.max(1, Math.round(span / (since.length - 1)));
+      txt += ' · ' + since.length + '× in 3 yrs, about every ' + every + ' mo';
+    } else if (since.length === 1) txt += ' · once in 3 yrs';
+    return txt;
+  }
+  // Mark 12/20: keep stock low but fewer orders. From the last 3 years of buying: how long one order (a skid) lasts.
+  // One skid gone in 6 months or less = suggest 2 skids (about a year or less on hand, one less order).
+  var CNT_TWO_MONTHS = 6;
+  function cntSkidMonths(i) {
+    if (!i.orderQty || i.list === 'Mastic') return null;
+    var got = (i.orders || []).filter(function (x) { return x.q && days(x.d, D.today) <= 1096; }).reduce(function (s, x) { return s + x.q; }, 0);
+    return got ? i.orderQty / (got / 36) : null;
+  }
+  // Mark 12/20: group orders to save freight. Not low yet, but at this rate it reaches the order point within 2 months.
+  var CNT_SOON_MONTHS = 2;
+  function cntUsePerMonth(i) {
+    var got = (i.orders || []).filter(function (x) { return x.q && days(x.d, D.today) <= 1096; }).reduce(function (s, x) { return s + x.q; }, 0);
+    return got / 36;
+  }
+  function cntSoon(i) { // months until the order point, or null. Only when the same supplier already has something on this order.
+    if (i.list === 'Mastic' || i.qty === null || i.orderPoint === null || cntLow(i) || !i.orderQty) return null;
+    var sup = (i.supplier || '').toLowerCase(), l = cntList(i.list);
+    if (!cntItems(i.list).some(function (o) { return o.id !== i.id && (o.supplier || '').toLowerCase() === sup && cntOrderQty(o, l) > 0; })) return null;
+    var u = cntUsePerMonth(i); if (!u) return null;
+    var m = (i.qty - i.orderPoint) / u;
+    return m <= CNT_SOON_MONTHS ? m : null;
+  }
+  function cntSoonText(m) { var w = Math.max(1, Math.round(m * 4.35)); return w < 8 ? 'about ' + w + ' week' + (w === 1 ? '' : 's') : 'about 2 months'; }
+  function cntTwoTip(i) {
+    var m = cntSkidMonths(i); if (m === null || m > CNT_TWO_MONTHS) return '';
+    return 'One order of ' + i.orderQty + ' lasts about ' + Math.round(m) + ' mo; 2 (' + i.orderQty * 2 + ') ≈ ' + Math.round(m * 2) + ' mo, one less order';
+  }
+  function countsPage() {
+    var ls = cntListsHere();
+    var h = '<h1 class="detail-h">Counts</h1><div class="sub">' + PLANTS[plant] + (D.counts && D.counts.canOrder ? ' · tap a list to count it, see what was bought when, or build an order' : ' · tap a list to count it') + '</div>';
+    if (!ls.length) return h + '<div class="empty">Nothing to count at ' + PLANTS[plant] + '.</div>';
+    h += '<div class="card" style="margin-top:12px">' + ls.map(function (l) {
+      var st = cntStatus(l, plant), its = cntItems(l.name, plant), low = its.filter(cntLow).length;
+      return '<button class="row" data-act="cntOpen" data-id="' + esc(l.name) + '"><span class="dot' + (st.pill.indexOf('red') > 0 ? ' red' : '') + '"></span><span class="main"><div class="title">' + esc(l.title) + ' ' + st.pill + '</div>' +
+        '<div class="meta">' + its.length + ' item' + (its.length === 1 ? '' : 's') + ' · ' + st.txt + '</div></span>' +
+        (low && D.counts.canOrder ? '<span class="pill red">' + low + ' low</span>' : '') + '<span class="chev">›</span></button>';
+    }).join('') + '</div>';
+    return h;
+  }
+  function cntListPage(name) {
+    var l = cntList(name);
+    if (!l) return '<button class="back" data-act="back">‹ Back</button><div class="empty">That count isn’t on your list.</div>';
+    var its = cntItems(name, plant), st = cntStatus(l, plant), own = D.counts.canOrder;
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">' + esc(l.title) + '</h1><div class="sub">' + PLANTS[plant] + ' · ' + st.txt + ' ' + st.pill + '</div>' +
+      '<div class="hf-btns"><button class="btn btn-red" data-act="cntCount" data-id="' + esc(name) + '">' + (l.every ? 'Count now' : 'Update counts') + '</button>' +
+      (own ? '<button class="btn btn-plain" data-act="cntOrder" data-id="' + esc(name) + '">Build order</button>' : '') + '</div>';
+    if (!its.length) return h + '<div class="empty">Nothing on this list at ' + PLANTS[plant] + '.</div>';
+    h += '<div class="card">' + its.map(function (i) {
+      var prev = (i.hist || []).slice(1, 4).map(function (x) { return i.step < 1 ? cntFrac(x.q) : x.q; });
+      var meta = [];
+      if (prev.length) meta.push((l.every === 'week' ? 'Weeks before: ' : 'Before: ') + prev.join(' · '));
+      if (own && i.orderPoint !== null) meta.push('order at ' + i.orderPoint + (i.orderQty ? ', order ' + i.orderQty : ''));
+      if (own && (i.orders || []).length) meta.push(cntOrderFreq(i));
+      if (own && cntTwoTip(i)) meta.push('<span class="cnt-tip">💡 Order 2 at a time</span>');
+      if (own && cntSoon(i) !== null) meta.push('<span class="cnt-tip">🚚 Order point in ' + cntSoonText(cntSoon(i)) + '</span>');
+      return '<button class="row cnt-row' + (cntLow(i) ? ' low' : '') + '" data-act="cntItem" data-id="' + esc(i.id) + '"><span class="main"><div class="title">' + esc(i.item) + ' ' + cntChips(i) + '</div>' +
+        (meta.length ? '<div class="meta">' + meta.join(' · ') + '</div>' : '') + '</span>' +
+        '<span class="cnt-q">' + cntQty(i) + (i.unit ? '<small>' + esc(i.unit) + '</small>' : '') + '</span><span class="chev">›</span></button>';
+    }).join('') + '</div>';
+    if (l.hint) h += '<div class="sub" style="margin-top:10px">' + esc(l.hint) + '</div>';
+    return h;
+  }
+  function cntItemSheet(id) {
+    var i = D.counts.items.find(function (x) { return x.id === id; }); if (!i) return;
+    var own = D.counts.canOrder, h = '<h3>' + esc(i.item) + '</h3><div class="sub">' + cntChips(i) + ' ' + PLANTS[i.plant] + '</div>' +
+      '<div class="cnt-big">' + cntQty(i) + ' <span>' + esc(i.unit || 'on hand') + '</span></div>';
+    if (own && cntTwoTip(i)) h += '<div class="cnt-tip">💡 ' + cntTwoTip(i) + '</div>';
+    if (own) h += '<div class="sub">' + [i.orderPoint !== null ? 'Order point ' + i.orderPoint : '', i.orderQty ? 'Order qty ' + i.orderQty : '', i.clamps ? i.clamps + ' clamp' + (i.clamps === 1 ? '' : 's') + (i.clampNo ? ' ' + esc(i.clampNo) : '') : '', i.supplier ? esc(i.supplier) : ''].filter(Boolean).join(' · ') + '</div>';
+    if (i.notes) h += '<div class="sub">' + esc(i.notes) + '</div>';
+    h += '<h2>Last counts</h2>' + ((i.hist || []).length ? '<div class="card">' + i.hist.map(function (x) {
+      return '<div class="row"><span class="main">' + full(x.d) + (x.by ? ' · ' + esc(x.by) : '') + '</span><b>' + (i.step < 1 ? cntFrac(x.q) : x.q) + '</b></div>'; }).join('') + '</div>' : '<div class="sub">Not counted in the app yet.</div>');
+    if (own) {
+      var o = (i.orders || []).slice().reverse(), yrs = {};
+      o.forEach(function (x) { var y = x.d.slice(0, 4); (yrs[y] = yrs[y] || []).push(x); });
+      h += '<h2>Bought</h2><div class="sub">' + cntOrderFreq(i) + '</div>' + (o.length ? '<div class="card cnt-buy">' + Object.keys(yrs).sort().reverse().map(function (y) {
+        return '<div class="row"><span class="cnt-yr">' + y + '</span><span class="main">' + yrs[y].map(function (x) {
+          return '<span class="cnt-ord">' + (x.note && /month only/.test(x.note) ? monthYear(x.d).slice(0, 3) : short(x.d)) + ': <b>' + x.q + '</b></span>'; }).join('') + '</span></div>';
+      }).join('') + '</div>' : '');
+    }
+    openSheet(h, function () { closeSheet(); return null; }, { wait: true });
+    $('#saveBtn').textContent = 'Done';
+    var c = sheet.querySelector('[data-act=cancel]'); if (c) c.hidden = true;
+  }
+  // The count screen keeps what's typed on this phone until it's saved
+  function cntKey(name) { return 'monarch_cnt_' + name + '_' + plant; }
+  function cntDraftGet(name) {
+    var k = cntKey(name);
+    if (!cntDraft[k]) { try { cntDraft[k] = JSON.parse(store(k) || 'null'); } catch (e) { cntDraft[k] = null; } }
+    if (!cntDraft[k]) cntDraft[k] = { vals: {} };
+    return cntDraft[k];
+  }
+  function cntDraftSave(name) { try { localStorage.setItem(cntKey(name), JSON.stringify(cntDraftGet(name))); } catch (e) { /* fine */ } }
+  function cntVal(name, i) { var d = cntDraftGet(name); return i.id in d.vals ? d.vals[i.id] : i.qty; }
+  function cntCountPage(name) {
+    var l = cntList(name); if (!l) return cntListPage(name);
+    var its = cntItems(name, plant), d = cntDraftGet(name), changed = its.filter(function (i) { return i.id in d.vals && d.vals[i.id] !== i.qty; }).length;
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">' + (l.every ? 'Count: ' : 'Update: ') + esc(l.title) + '</h1>' +
+      '<div class="sub">' + PLANTS[plant] + ' · each box starts at the last count. Use − / + or type the number.' + (l.hint ? ' ' + esc(l.hint) : '') + '</div><div class="card" style="margin-top:12px">';
+    h += its.map(function (i) {
+      var v = cntVal(name, i), ch = i.id in d.vals && d.vals[i.id] !== i.qty, prev = (i.hist || []).slice(0, 3);
+      return '<div class="row hf-crow cnt-crow' + (ch ? ' ok' : '') + '"><span class="main"><div class="hf-size">' + esc(i.item) + '</div>' +
+        (i.label ? '<div>' + cntChips(i) + '</div>' : '') +
+        '<div class="meta">' + (prev.length ? (l.every === 'week' ? 'Last weeks: ' : 'Last: ') + prev.map(function (x) { return i.step < 1 ? cntFrac(x.q) : x.q; }).join(' · ') : i.qty !== null ? 'Now: ' + cntQty(i) : 'Not counted yet') + (i.unit && (prev.length || i.qty !== null) ? ' ' + esc(i.unit) : '') + '</div></span>' +
+        '<button class="hf-step" data-act="cntStep" data-id="' + esc(i.id) + '" data-d="-1" aria-label="Less">−</button>' +
+        '<input class="hf-in' + (i.step < 1 ? ' frac' : '') + '" type="number" inputmode="' + (i.step < 1 ? 'decimal' : 'numeric') + '" min="0" step="' + i.step + '" data-cnt="' + esc(i.id) + '" data-list="' + esc(name) + '" value="' + (v === null || v === undefined ? '' : v) + '" placeholder="?" aria-label="' + esc(i.item) + ' count">' +
+        '<button class="hf-step" data-act="cntStep" data-id="' + esc(i.id) + '" data-d="1" aria-label="More">+</button>' +
+        (i.step < 1 ? '<span class="cnt-fr" data-fr="' + esc(i.id) + '">' + cntFrac(v) + '<small>skids</small></span>' : '') + '</div>';
+    }).join('') + '</div>';
+    h += '<div class="stock-savebar"><button class="btn btn-red btn-block" data-act="cntSave" data-id="' + esc(name) + '">Save' + (changed ? ' (' + changed + ' changed)' : '') + '</button></div>';
+    return h;
+  }
+  function cntSaveCount(name) {
+    var its = cntItems(name, plant), d = cntDraftGet(name), l = cntList(name);
+    var counts = its.map(function (i) { var v = cntVal(name, i); return v === null || v === undefined || v === '' ? null : { id: i.id, qty: v }; }).filter(Boolean);
+    if (!l.every) counts = counts.filter(function (c) { return c.id in d.vals; }); // mastic: just what was changed
+    var blank = its.length - its.filter(function (i) { var v = cntVal(name, i); return v !== null && v !== undefined && v !== ''; }).length;
+    var send = function () {
+      if (!counts.length) { toast('Nothing changed.', true); return; }
+      showBusy('Saving…');
+      api('cntSave', { list: name, plant: plant, counts: counts }).then(function (r) {
+        hideBusy(); delete cntDraft[cntKey(name)]; try { localStorage.removeItem(cntKey(name)); } catch (e) { /* fine */ }
+        stack.pop(); render(); window.scrollTo(0, 0); toast('✓ ' + r.message);
+      }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
+    };
+    if (l.every && blank) {
+      openSheet('<h3>Save the count?</h3><div class="sub">' + blank + ' line' + (blank === 1 ? ' is' : 's are') + ' blank and won’t be saved.</div>', function () { closeSheet(); send(); return null; }, { wait: true });
+      $('#saveBtn').textContent = 'Save anyway'; return;
+    }
+    send();
+  }
+  // Owners: build an order (mastic counts up to a truckload). Emailed to Mark only, then logged as ordered.
+  var cntOrd = {};
+  function cntOrderQty(i, l) { if (i.id in cntOrd) return cntOrd[i.id]; return i.orderQty && (l.prefill === 'all' || cntLow(i)) ? i.orderQty : 0; }
+  function cntOrderPage(name) {
+    var l = cntList(name); if (!l || !D.counts.canOrder) return cntListPage(name);
+    var its = cntItems(name), tot = its.reduce(function (s, i) { return s + cntOrderQty(i, l); }, 0), tk = D.counts.truckSkids;
+    var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">' + esc(l.title) + ' order</h1>' +
+      '<div class="sub">' + (l.truck ? 'Fill a truck. ' : 'Starts with the order qty for everything at or below its order point. 🚚 = getting close: add it now to save freight. ') + 'It’s emailed to you only (' + esc(D.counts.orderTo || 'Count order email not set') + '), ready to copy to the supplier.</div>';
+    if (l.truck) h += '<div class="walk-card cnt-truck' + (tot === tk ? ' full' : tot > tk ? ' over' : '') + '"><div class="walk-big">' + tot + ' <span>of ' + tk + ' skids</span></div><div class="walk-bar"><i style="width:' + Math.min(100, Math.round(tot / tk * 100)) + '%"></i></div>' +
+      (D.counts.winter ? '<div class="sub">Winter: 1 1/4" and 1 1/2" go out as CS-202.</div>' : '') + '</div>';
+    h += '<div class="card" style="margin-top:12px">' + its.map(function (i) {
+      var q = cntOrderQty(i, l);
+      return '<div class="row hf-crow' + (q ? ' ok' : '') + '"><span class="main"><div class="hf-size">' + esc(i.item) + (l.truck ? ' <span class="cnt-chip">' + i.plant + '</span>' : '') + '</div>' +
+        '<div class="meta">Have ' + cntQty(i) + (cntLow(i) ? ' <span class="pill red">low</span>' : '') + ' · ' + cntOrderFreq(i) + '</div>' +
+        (cntSoon(i) !== null ? '<div class="cnt-tip">🚚 Hits the order point in ' + cntSoonText(cntSoon(i)) + ': add it to save freight' + (!q ? ' <button class="link" data-act="cntAdd" data-id="' + esc(i.id) + '">Add ' + i.orderQty + '</button>' : '') + '</div>' : '') +
+        (cntTwoTip(i) ? '<div class="cnt-tip">💡 ' + cntTwoTip(i) + (q && q < i.orderQty * 2 ? ' <button class="link" data-act="cntTwo" data-id="' + esc(i.id) + '">Make it ' + i.orderQty * 2 + '</button>' : '') + '</div>' : '') + '</span>' +
+        '<button class="hf-step" data-act="cntOq" data-id="' + esc(i.id) + '" data-d="-1" aria-label="Less">−</button>' +
+        '<input class="hf-in" type="number" inputmode="numeric" min="0" data-cntoq="' + esc(i.id) + '" value="' + q + '" aria-label="' + esc(i.item) + ' to order">' +
+        '<button class="hf-step" data-act="cntOq" data-id="' + esc(i.id) + '" data-d="1" aria-label="More">+</button></div>';
+    }).join('') + '</div>';
+    var lines = its.filter(function (i) { return cntOrderQty(i, l) > 0; }).map(function (i) { return cntOrderQty(i, l) + ' - ' + i.orderAs; });
+    h += '<h2>Email you’ll get</h2><pre class="cnt-mail">Good Afternoon,\nI would like to place an order for the following items:\n' + esc(lines.join('\n') || '(nothing yet)') + '\n\n' + (l.truck ? 'Let me know when we can pick this up.' : 'Thank you.') + '</pre>';
+    h += '<div class="stock-savebar"><button class="btn btn-red btn-block" data-act="cntSend" data-id="' + esc(name) + '"' + (lines.length ? '' : ' disabled') + '>Email me this order' + (l.truck ? ' (' + tot + ' skids)' : '') + '</button></div>';
+    return h;
+  }
+  function cntSendOrder(name) {
+    var l = cntList(name), its = cntItems(name);
+    var lines = its.map(function (i) { return { id: i.id, qty: cntOrderQty(i, l) }; }).filter(function (x) { return x.qty > 0; });
+    var tot = lines.reduce(function (s, x) { return s + x.qty; }, 0);
+    openSheet('<h3>Email you this order?</h3><div class="sub">' + (l.truck && tot !== D.counts.truckSkids ? '<b>' + tot + ' skids, not ' + D.counts.truckSkids + '.</b> ' : '') +
+      'It goes to ' + esc(D.counts.orderTo) + ' only and is logged as ordered today.</div>', function () {
+      closeSheet(); showBusy('Sending…');
+      api('cntOrder', { list: name, lines: lines }).then(function (r) {
+        hideBusy(); cntOrd = {}; stack.pop(); render(); window.scrollTo(0, 0); toast('✓ ' + r.message);
+      }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
+      return null;
+    }, { wait: true });
+    $('#saveBtn').textContent = 'Email it';
+  }
+
   function equipRow(e) {
     var st = equipStatus(e.id);
     var meta = (isHoist(e) ? [e.position, e.model] : [e.position, e.location, e.model]).filter(Boolean).join(' · ');
@@ -1055,7 +1280,7 @@
       '<button class="btn btn-green" data-act="formIn" data-equip="' + esc(e.id) + '">✓ Back in service</button></div>';
     if (fm && e.needsLabel) h += '<div class="assigned-note">No label on this form yet. Mark it <b>' + esc(e.num) + '</b> so everyone can find it' +
       (D.user.owner ? ', then tap Edit form and check “marked on the form”.' : '.') + '</div>';
-    var facts = (fm ? [['Category', e.cat], ['Form', e.form], ['Form #', e.num]] : [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial], ['Purchased', boughtText(e.bought)]]).filter(function (f) { return f[1]; });
+    var facts = (fm ? [['Category', e.cat], ['Form', e.form], ['Form #', e.num]] : [['Position', e.position], ['Location', e.location], ['Make / model', e.model], ['Serial', e.serial], ['Purchased', boughtText(e.bought)], ['Problems go to', e.alertTo]]).filter(function (f) { return f[1]; });
     if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
     if (e.notes) h += '<div class="notes clamp" data-act="unclamp">' + linkify(e.notes) + '</div>';
     h += scanPanel(e);
@@ -1165,14 +1390,13 @@
   }
 
   // ---- 5.3 first-open prompts, one at a time: pop-ups waiting for this person, then the how-to video, then the phone number
-  var noticeShown = {}, videoAsked = false, vidOpen = false;
+  var noticeShown = {}, vidOpen = false;
   function nextPrompt() {
     if (document.getElementById('splash')) { setTimeout(nextPrompt, 300); return; } // after the loading screen
     if (QRMODE || !D || !D.user || D.user.contractor || D.offline || !sheetWrap.hidden || vidOpen || viewer) return;
     var fresh = (D.notices || []).filter(function (n) { return !noticeShown[n.id]; });
     if (fresh.length) { showNotices(fresh); return; }
-    var vk = D.user.video;
-    if (!videoAsked && D.v53 && (vk === 'full' || vk === 'short') && !D.user.videoSeen && store('monarch_vid_' + TOKEN) !== '1') { videoAsked = true; showVideo(vk, true); return; }
+    if (!hintDone && D.user.helpHint && !D.user.videoSeen && showHelpHint()) return; // 6.4: no autoplay, just point at the ▶ button
     maybeAskPhone();
   }
   // "What you requested showed up" / "Count is in" (Mark 12/11, 12/12): shown once, the next time the app opens
@@ -1188,44 +1412,95 @@
     afterSheet = function () { nextPrompt(); };
     api('noticeSeen', { ids: list.map(function (n) { return n.id; }) }).catch(function () { /* shown; fine */ });
   }
-  // How-to video (Mark 12/12): Users "How-to video" Full (managers) / Short (forklift drivers, office) / None plays on the first open;
-  // the ▶ button at the top plays it again any time. Owners can pick either one.
-  var VIDEOS = { full: { src: 'video/how-to-full.mp4', poster: 'video/how-to-full.jpg', len: 'about 5 minutes', name: 'Full how-to' },
-                 short: { src: 'video/how-to-short.mp4', poster: 'video/how-to-short.jpg', len: 'about 3 minutes', name: 'Quick start' } };
-  function myVideo() { var k = D && D.user.video; return k === 'full' || k === 'short' ? k : (D && D.sections && D.sections.maint !== false ? 'full' : 'short'); }
-  function showVideo(kind, first) {
+  // Help videos (Mark 12/18): nothing plays by itself. The ▶ button at the top opens a list of short videos for the parts of
+  // the app this person can use (a 1-minute quick look first, the whole how-to last). A "Help videos are here" hint shows
+  // on the first few opens (Settings "Help hint opens") and stops once they open the list.
+  var HELP = [
+    { k: 'overview', t: 'Quick look at Monarch Live', d: 'What the app does, in about a minute', len: '1:11', on: function () { return true; } },
+    { k: 'phone', t: 'Put it on your phone', d: 'Your link, then Add to Home Screen', len: '0:14', on: function () { return true; } },
+    { k: 'pc', t: 'Install it on a PC', d: 'Chrome or Edge, so it opens like a program', len: '0:30', on: function () { return true; } },
+    { k: 'todo', t: 'Your To-do list', d: 'What\u2019s due, checking things off, notes', len: '0:37', on: function (s) { return s.maint; } },
+    { k: 'hoists', t: 'Hoist inspections', d: 'Scan each hoist, the hoist map', len: '0:35', on: function (s) { return s.maint; } },
+    { k: 'problems', t: 'Report a problem, then close it out', d: 'One line and a photo; record the fix', len: '0:32', on: function (s) { return s.maint; } },
+    { k: 'equipment', t: 'Equipment pages and drawings', d: 'Past fixes, drawings, paddle changes', len: '0:36', on: function (s) { return s.maint; } },
+    { k: 'forms', t: 'Forms that need repair', d: 'Report a form, out of service', len: '0:22', on: function (s) { return s.maint; } },
+    { k: 'holeformers-count', t: 'Hole former count', d: 'The January count, Request more', len: '0:20', on: function (s) { return s.maint && s.hf; } },
+    { k: 'parts', t: 'Parts and ordering', d: 'Counts, Request order, running low', len: '0:37', on: function (s) { return s.maint; } },
+    { k: 'deliveries', t: 'Incoming deliveries', d: 'Something came in, unclaimed', len: '0:40', on: function (s) { return s.del; } },
+    { k: 'stock', t: 'Yard stock', d: 'Fix a count, count wanted, damaged piece', len: '0:54', on: function (s) { return s.stock; } },
+    { k: 'holeformers', t: 'Hole formers', d: 'See the count, Request more', len: '0:14', on: function (s) { return !s.maint && s.hf; } },
+    { k: 'truck-runs', t: 'Truck runs', d: 'Today and tomorrow for every driver', len: '0:39', on: function (s) { return s.owner; }, wide: true },
+    { k: 'full', t: 'The whole how-to', d: 'Everything above in one video', len: '5:45', on: function (s) { return s.owner || (s.maint && s.video !== 'short'); } },
+    { k: 'quick-start', t: 'The whole quick start', d: 'For drivers and the office', len: '3:09', on: function (s) { return s.owner || !s.maint || s.video === 'short'; } }
+  ];
+  function helpList() {
+    var sec = D.sections || {}, u = D.user || {};
+    var s = { maint: sec.maint !== false, del: !!sec.del, stock: !!sec.stock, owner: !!u.owner, video: u.video,
+              hf: !!(typeof hfOn === 'function' && hfOn() && (u.plants || []).indexOf(D.hf.plant) >= 0) };
+    return HELP.filter(function (h) { return h.on(s); });
+  }
+  function helpSeen(k) { return store('monarch_help_' + k) === '1'; }
+  function showVideo() { // the ▶ button: the Help videos list
     if (vidOpen) return;
-    kind = kind || myVideo();
-    var v = VIDEOS[kind]; if (!v) return;
-    vidOpen = true;
+    vidOpen = true; hideHelpHint();
+    if (!D.user.videoSeen) { D.user.videoSeen = true; D.user.helpHint = false; api('videoSeen', {}).catch(function () { /* fine */ }); }
     var wrap = document.createElement('div'); wrap.className = 'vid-wrap'; wrap.id = 'vidWrap';
-    var pick = !first && D.user.owner ? '<div class="seg vid-pick">' + ['full', 'short'].map(function (k) {
-      return '<button type="button" data-vk="' + k + '" class="' + (k === kind ? 'on' : '') + '">' + VIDEOS[k].name + '</button>'; }).join('') + '</div>' : '';
-    wrap.innerHTML = '<div class="vid-box" role="dialog" aria-modal="true" aria-label="How-to video">' +
-      '<div class="vid-h"><b>' + (first ? 'Welcome to Monarch Live' : 'How to use Monarch Live') + '</b><button type="button" class="vid-x" aria-label="Close">&times;</button></div>' +
-      (first ? '<div class="vid-sub">Watch this video (' + v.len + ') to get the most out of the app. You can play it again any time with the ▶ button at the top.</div>' : pick) +
-      '<video id="vid" controls playsinline preload="metadata" poster="' + v.poster + '"><source src="' + v.src + '" type="video/mp4"></video>' +
-      '<button type="button" class="btn btn-plain btn-block vid-close">' + (first ? 'Not now' : 'Close') + '</button></div>';
+    wrap.innerHTML = '<div class="vid-box" role="dialog" aria-modal="true" aria-label="Help videos">' +
+      '<div class="vid-h"><b id="vidTitle">Help videos</b><button type="button" class="vid-x" aria-label="Close">&times;</button></div>' +
+      '<div class="vid-body" id="vidBody"></div></div>';
     document.body.appendChild(wrap);
-    var vid = $('#vid', wrap), played = false;
-    vid.addEventListener('playing', function () { $('.vid-close', wrap).textContent = 'Close'; });
-    vid.addEventListener('timeupdate', function () { if (vid.currentTime > 5) played = true; }); // watched a bit: counts as seen
-    if (first) { var pr = vid.play(); if (pr && pr.catch) pr.catch(function () { /* phones want a tap first: the play button is right there */ }); }
-    var close = function () {
-      try { vid.pause(); } catch (e) { /* fine */ }
+    var body = $('#vidBody', wrap), title = $('#vidTitle', wrap);
+    function list() {
+      title.textContent = 'Help videos';
+      body.innerHTML = '<div class="vid-sub">Short videos on the parts of the app you use. Tap one to play it.</div><div class="help-list">' +
+        helpList().map(function (h) {
+          return '<button type="button" class="help-row' + (h.k === 'full' || h.k === 'quick-start' ? ' whole' : '') + '" data-hk="' + h.k + '">' +
+            '<span class="help-thumb' + (h.wide ? ' wide' : '') + '" style="background-image:url(video/help/' + h.k + '.jpg)"><i>▶</i></span>' +
+            '<span class="help-txt"><b>' + esc(h.t) + '</b><small>' + esc(h.d) + '</small></span>' +
+            '<span class="help-len">' + (helpSeen(h.k) ? '<em>✓</em>' : '') + h.len + '</span></button>';
+        }).join('') + '</div><button type="button" class="btn btn-plain btn-block vid-close">Close</button>';
+      $('.vid-close', body).onclick = close;
+    }
+    function play(k) {
+      var h = HELP.filter(function (x) { return x.k === k; })[0]; if (!h) return;
+      title.textContent = h.t;
+      body.innerHTML = '<video id="vid" controls playsinline autoplay preload="metadata" poster="video/help/' + k + '.jpg"><source src="video/help/' + k + '.mp4" type="video/mp4"></video>' +
+        '<button type="button" class="btn btn-plain btn-block vid-back">\u2039 All help videos</button>';
+      var vid = $('#vid', body);
+      vid.addEventListener('timeupdate', function () { if (vid.currentTime > 5) store('monarch_help_' + k, '1'); });
+      var pr = vid.play(); if (pr && pr.catch) pr.catch(function () { /* the play button is right there */ });
+      $('.vid-back', body).onclick = function () { try { vid.pause(); } catch (e) { /* fine */ } list(); };
+    }
+    function close() {
+      var v = $('#vid', wrap); if (v) try { v.pause(); } catch (e) { /* fine */ }
       wrap.remove(); vidOpen = false;
-      if (first && played) { // watched (or started): don't show it on its own again
-        store('monarch_vid_' + TOKEN, '1'); D.user.videoSeen = true;
-        api('videoSeen', {}).catch(function () { /* fine */ });
-      }
-      if (first) setTimeout(nextPrompt, 350);
-    };
-    $('.vid-x', wrap).onclick = close; $('.vid-close', wrap).onclick = close;
+    }
+    $('.vid-x', wrap).onclick = close;
     wrap.addEventListener('click', function (ev) {
       if (ev.target === wrap) close();
-      var b = ev.target.closest('[data-vk]'); if (b && b.dataset.vk !== kind) { close(); showVideo(b.dataset.vk, false); }
+      var b = ev.target.closest('[data-hk]'); if (b) play(b.dataset.hk);
     });
+    list();
   }
+  // "Help videos are here": a small note by the ▶ button, a few opens only (counted on the Users tab)
+  var hintDone = false;
+  function showHelpHint() {
+    hintDone = true;
+    var btn = $('#howtoBtn'); if (!btn || btn.hidden) return false;
+    var tip = document.createElement('div'); tip.className = 'help-hint'; tip.id = 'helpHint'; tip.setAttribute('role', 'status');
+    tip.innerHTML = '<b>Help videos are here</b><span>Short videos on how to use the app. Tap \u25B6 up here any time.</span>' +
+      '<div class="hh-btns"><button type="button" class="hh-show">Show me</button><button type="button" class="hh-ok">OK</button></div>';
+    document.body.appendChild(tip);
+    var r = btn.getBoundingClientRect();
+    tip.style.top = (r.bottom + 10) + 'px'; tip.style.right = Math.max(8, window.innerWidth - r.right - 6) + 'px';
+    tip.style.setProperty('--arrow', Math.max(14, window.innerWidth - r.right + r.width / 2 - Math.max(8, window.innerWidth - r.right - 6) - 7) + 'px');
+    btn.classList.add('pulse');
+    $('.hh-show', tip).onclick = function () { showVideo(); };
+    $('.hh-ok', tip).onclick = function () { hideHelpHint(); setTimeout(nextPrompt, 250); };
+    api('helpHint', {}).catch(function () { /* fine */ });
+    return true;
+  }
+  function hideHelpHint() { var t = $('#helpHint'); if (t) t.remove(); var b = $('#howtoBtn'); if (b) b.classList.remove('pulse'); }
   // Count missing (Mark 12/12): a stage sticker with no job quantity. Photo + pick a PM; the PM is emailed and answers
   // from the email; the driver gets a pop-up with the count the next time they open the app.
   // Damaged piece in the yard (Mark 12/12, mainly truck drivers): photo, plant, tap where it is on the aerial photo.
@@ -2041,6 +2316,14 @@
       var pt = sheet.querySelector('textarea[name=problem]'); if (pt) pt.placeholder = el.value === '__form' ? pt.dataset.formex : MACHINE_PROBLEM_EX;
     }
     if (el.name === 'formCat') sheet.querySelector('select[name=formId]').innerHTML = formOptions(el.value, '');
+    if (el.name === 'equip' || el.name === 'formId' || el.name === 'formCat') updateMailWho();
+    if (el.id === 'fixedBox') {
+      $('#fixedWrap').hidden = !el.checked; updateMailWho();
+      var ob = $('#outBox'); if (ob && !ob.disabled) { ob.checked = false; ob.closest('.field').hidden = el.checked; }
+      $('#saveBtn').textContent = el.checked ? 'Save to history' : 'Save';
+      $('#saveBtn').classList.replace(el.checked ? 'btn-red' : 'btn-green', el.checked ? 'btn-green' : 'btn-red');
+      if (el.checked) { var fx = sheet.querySelector('textarea[name=fix]'); if (fx) fx.focus(); }
+    }
     if (el.name === 'equip' && $('#newMachine')) { $('#newMachine').hidden = el.value !== '__new'; if (el.value === '__new') $('input[name=newName]').focus(); }
     if (el.matches('[data-photo]') && el.files.length) {
       var files = Array.prototype.slice.call(el.files, 0, 8 - pendingPhotos.length);
@@ -2072,15 +2355,42 @@
         : '<div class="field"><label>What machine or form?</label>' + equipSelect(equip, true, true) + '</div>') +
       '<div class="field"><label>What’s wrong?</label><textarea name="problem" data-formex="Example: ' + esc(ex[0]) + '" placeholder="' +
         (onForm ? 'Example: ' + esc(ex[0]) : MACHINE_PROBLEM_EX) + '"></textarea></div>' +
-      photoField(), function (v) {
+      fixedField(onForm) + photoField() + '<div class="mail-who" id="mailWho">' + mailWhoText(onForm ? fe.id : equip) + '</div>', function (v) {
         if (!v.problem) throw new Error('Say what’s wrong.');
+        var fixed = alreadyFixed();
+        if (fixed && !v.fix) throw new Error('Say what fixed it.');
+        var extra = fixed ? { fixed: true, cause: v.cause, fix: v.fix, date: v.fixedOn } : {};
         if (v.equip === '__form') {
           if (!v.formId) throw new Error('Pick which form.');
-          var out = $('#outBox') && $('#outBox').checked && !$('#outBox').disabled;
-          return api('reportIssue', { plant: plant, equip: v.formId, problem: v.problem, out: out, photo: pendingPhotos[0], photos: pendingPhotos });
+          var out = !fixed && $('#outBox') && $('#outBox').checked && !$('#outBox').disabled;
+          return api('reportIssue', Object.assign({ plant: plant, equip: v.formId, problem: v.problem, out: out, photo: pendingPhotos[0], photos: pendingPhotos }, extra));
         }
-        return withMachine(v).then(function (eqId) { return api('reportIssue', { plant: plant, equip: eqId, problem: v.problem, photo: pendingPhotos[0], photos: pendingPhotos }); });
+        return withMachine(v).then(function (eqId) { return api('reportIssue', Object.assign({ plant: plant, equip: eqId, problem: v.problem, photo: pendingPhotos[0], photos: pendingPhotos }, extra)); });
       });
+  }
+  // Mark 12/17: "Already fixed" logs a problem straight into the history with its fix, closed, and emails nobody.
+  function fixedField(onForm) {
+    if (!D.alreadyFixed) return '';
+    var ex = onForm ? formEx() : null;
+    return '<div class="field fixed-box"><label class="check-line"><input type="checkbox" id="fixedBox"> Already fixed: just save it to the history (no emails)</label>' +
+      '<div id="fixedWrap" hidden>' +
+      '<div class="field"><label>What fixed it?</label><textarea name="fix" placeholder="Example: ' + (ex ? esc(ex[2]) : 'replaced relay 13K4') + '"></textarea></div>' +
+      '<div class="field"><label>What was actually wrong? <span class="hint">(optional)</span></label><input type="text" name="cause" placeholder="Example: ' + (ex ? esc(ex[1]) : 'relay contacts sticking when hot') + '"></div>' +
+      '<div class="field"><label>Fixed on</label><input type="date" name="fixedOn" value="' + D.today + '" max="' + D.today + '"></div></div></div>';
+  }
+  function alreadyFixed() { var b = $('#fixedBox'); return !!(b && b.checked); }
+  // Who a new problem will email: the machine's "Problems go to" names, else the plant's Problem alerts list
+  function mailWhoText(equipId) {
+    if (!D.alertDefault) return '';
+    if (alreadyFixed()) return '✉ No emails: it’s saved as fixed.';
+    var e = equipById(equipId), who = e && !isForm(e) && e.alertTo ? e.alertTo : (D.alertDefault[plant] || []).join(', ');
+    return who ? '✉ Will email: ' + esc(who) : '✉ Nobody is set up to get an email for this.';
+  }
+  function updateMailWho() {
+    var m = $('#mailWho'); if (!m) return;
+    var sel = sheet.querySelector('select[name=equip]'), id = sel ? sel.value : '';
+    if (id === '__form') { var f = sheet.querySelector('select[name=formId]'); id = f ? f.value : ''; }
+    m.innerHTML = mailWhoText(id);
   }
 
   function formDone(taskId) {
@@ -2088,11 +2398,21 @@
     var today = D.today || localToday();
     openSheet('<h3>✓ ' + esc(t.task) + '</h3><div class="sub">' + esc(equipName(t.equip)) + ' · ' + everyText(t) + '</div>' +
       (t.notes ? '<div class="notes" style="margin-bottom:6px">' + linkify(t.notes) + '</div>' : '') +
+      // 6.3 tank reading (Mark 12/17): inches on the stick -> gallons from the tank's chart; the reading sets the next check
+      (t.gauge ? '<div class="field"><label>Inches on the stick</label><input type="number" name="reading" id="gaugeIn" min="0" max="' + t.gauge.max + '" step="0.5" inputmode="decimal" placeholder="Example: 40">' +
+        '<div class="hint" id="gaugeOut" style="margin-top:4px">' + (t.gauge.last ? 'Last reading ' + t.gauge.last.toLocaleString() + ' gal. ' : '') + 'Order at ' + (t.gauge.orderAt || 0).toLocaleString() + ' gal.</div></div>' : '') +
       '<div class="field"><label>Done on</label><input type="date" name="date" value="' + today + '" max="' + today + '"></div>' +
       '<div class="field"><label>Note <span class="hint">(optional)</span></label><input type="text" name="note" placeholder="Anything worth knowing next time"></div>' +
       photoField(), function (v) {
-        return api('completeTask', { taskId: taskId, date: v.date, note: v.note, photo: pendingPhotos[0], photos: pendingPhotos });
+        if (t.gauge && (v.reading === '' || v.reading == null || isNaN(+v.reading))) throw new Error('Type the inches on the stick.');
+        return api('completeTask', { taskId: taskId, date: v.date, note: v.note, reading: t.gauge ? v.reading : undefined, photo: pendingPhotos[0], photos: pendingPhotos });
       });
+    if (t.gauge) $('#gaugeIn').addEventListener('input', function () {
+      var x = +this.value, c = t.gauge.chart, out = $('#gaugeOut');
+      if (this.value === '' || isNaN(x) || x < 0 || x > c.length) { out.textContent = 'Order at ' + (t.gauge.orderAt || 0).toLocaleString() + ' gal.'; return; }
+      var i = Math.floor(x), lo = i ? c[i - 1] : 0, g = Math.round(i >= c.length ? c[c.length - 1] : lo + (c[i] - lo) * (x - i));
+      out.innerHTML = '<b>= ' + g.toLocaleString() + ' gal</b>' + (t.gauge.orderAt && g <= t.gauge.orderAt ? ' · <span style="color:#C8102E;font-weight:700">at the order level</span>' : '');
+    });
     $('#saveBtn').textContent = 'Mark done';
     $('#saveBtn').classList.replace('btn-red', 'btn-green');
   }
@@ -2778,13 +3098,13 @@
   }, 30000);
 
   // ---- bottom bar: up to 5 buttons. With more sections than that, the last one is "More" (Mark 12/9).
-  var TAB_ORDER = ['runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock'];
-  var TAB_NAMES = { runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory' };
+  var TAB_ORDER = ['runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock', 'counts'];
+  var TAB_NAMES = { runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory', counts: 'Counts' };
   var BAR_MAX = 5;
   function tabsAllowed() {
     var s = (D && D.sections) || { maint: true };
     if (D && D.user && D.user.contractor) return [];
-    return TAB_ORDER.filter(function (t) { return t === 'runs' ? !!s.runs : t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : s.maint !== false; });
+    return TAB_ORDER.filter(function (t) { return t === 'runs' ? !!s.runs : t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : t === 'counts' ? !!s.counts : s.maint !== false; });
   }
   function barPick() { var p = null; try { p = JSON.parse(store('monarch_bar') || 'null'); } catch (e) { p = null; } return Array.isArray(p) ? p : ['todo', 'inventory', 'deliveries', 'stock']; }
   // PC screens (Mark 12/9): a side menu down the left instead of the bottom bar, with room for every tab, so no "More".
@@ -2802,7 +3122,7 @@
   function tabBadges() {
     return { todo: tasksHere().filter(function (t) { return taskState(t).n < 0; }).length + (D.sections && D.sections.maint === false ? 0 : formsToFix().length), problems: openIssuesHere().length,
              inventory: D.parts ? needsOrder().length : 0, deliveries: D.sections && D.sections.del ? unclaimedHere().length : 0,
-             stock: D.stock ? stockRequests().length : 0 };
+             stock: D.stock ? stockRequests().length : 0, counts: cntOn() ? cntDueCount() : 0 };
   }
   function formMore() {
     var all = tabsAllowed(), bar = barTabs(), b = tabBadges(), hidden = all.filter(function (t) { return bar.indexOf(t) < 0; });
@@ -3026,6 +3346,20 @@
       case 'done': if (hfIsTask(id)) hfOpen(); else if (pending['completeTask:' + id]) toast('Still sending that one…'); else formDone(id); break;
       case 'task': if (hfIsTask(id)) hfOpen(); else formTaskInfo(id); break;
       case 'hfOpen': go('hf'); break;
+      case 'cntOpen': go('cnt', id); break;
+      case 'cntCount': go('cntcount', id); break;
+      case 'cntOrder': cntOrd = {}; go('cntorder', id); break;
+      case 'cntItem': cntItemSheet(id); break;
+      case 'cntSave': cntSaveCount(id); break;
+      case 'cntSend': cntSendOrder(id); break;
+      case 'cntAdd': (function () { var i = D.counts.items.find(function (x) { return x.id === id; }); if (i) { cntOrd[id] = i.orderQty; render(); } })(); break;
+      case 'cntTwo': (function () { var i = D.counts.items.find(function (x) { return x.id === id; }); if (i) { cntOrd[id] = i.orderQty * 2; render(); } })(); break;
+      case 'cntStep': (function () {
+        var i = D.counts.items.find(function (x) { return x.id === id; }); if (!i) return;
+        var d = cntDraftGet(i.list), v = cntVal(i.list, i); d.vals[id] = Math.max(0, Math.round(((v || 0) + Number(el.dataset.d) * i.step) * 4) / 4); cntDraftSave(i.list); render(); })(); break;
+      case 'cntOq': (function () {
+        var i = D.counts.items.find(function (x) { return x.id === id; }); if (!i) return;
+        cntOrd[id] = Math.max(0, cntOrderQty(i, cntList(i.list)) + Number(el.dataset.d)); render(); })(); break;
       case 'hfCount': go('hfcount'); break;
       case 'hfMh': hfMh = id; store('monarch_hfmh', id); render(); break;
       case 'hfChg': hfChg = !hfChg; store('monarch_hfchg', hfChg ? '1' : '0'); render(); break;
@@ -3087,7 +3421,7 @@
       case 'damage': if (!sheetWrap.hidden) closeSheet(); formDamage(); break;
       case 'yardProblem': formYardProblem(); break;
       case 'countAsk': showCountAsk(id); break;
-      case 'howto': showVideo(null, false); break;
+      case 'howto': showVideo(); break;
       case 'delAdd': formDelAdd(); break;
       case 'delOpen': formDelivery(id); break;
       case 'delPick': formDelReceive(id); break;
@@ -3123,19 +3457,30 @@
       hd.vals[ev.target.dataset.hf] = hv; hd.ticked[ev.target.dataset.hf] = 1; hfDraftSave();
       var row = ev.target.closest('.hf-crow'); if (row) row.classList.add('ok');
     }
+    if (ev.target.dataset && ev.target.dataset.cnt && cntOn()) { // 6.5 count screen box typed in
+      var ci = D.counts.items.find(function (x) { return x.id === ev.target.dataset.cnt; });
+      if (ci) {
+        var cd = cntDraftGet(ci.list), cv = ev.target.value === '' ? null : Math.max(0, Math.round(Number(ev.target.value) / ci.step) * ci.step);
+        cd.vals[ci.id] = cv; cntDraftSave(ci.list);
+        var crow = ev.target.closest('.cnt-crow'); if (crow) crow.classList.toggle('ok', cv !== ci.qty);
+        var fr = view.querySelector('[data-fr="' + ci.id + '"]'); if (fr) fr.innerHTML = cntFrac(cv) + '<small>skids</small>';
+      }
+    }
+    if (ev.target.dataset && ev.target.dataset.cntoq && cntOn()) { cntOrd[ev.target.dataset.cntoq] = Math.max(0, Math.round(Number(ev.target.value) || 0)); }
     if (ev.target.dataset && ev.target.dataset.rvv && review) { var rr = review.rows.find(function (r) { return r.id === ev.target.dataset.rvv; }); if (rr) rr.value = ev.target.value; }
   });
   view.addEventListener('change', function (ev) {
     var t = ev.target;
     if (t.dataset && t.dataset.rv && review) { var rr = review.rows.find(function (r) { return r.id === t.dataset.rv; }); if (rr) { rr.on = t.checked; render(); } }
     if (t.id === 'rvDate' && review) { review.date = t.value || review.date; render(); }
+    if (t.dataset && t.dataset.cntoq) render(); // 6.5 order screen: total + email text catch up
   });
   sheet.addEventListener('input', function (ev) {
     if (ev.target.id !== 'delPickBox') return;
     var words = ev.target.value.trim().toLowerCase().split(/\s+/);
     sheet.querySelectorAll('.pick-list [data-text]').forEach(function (b) { b.hidden = !words.every(function (w) { return b.dataset.text.indexOf(w) >= 0; }); });
   });
-  $('#howtoBtn').addEventListener('click', function () { showVideo(null, false); });
+  $('#howtoBtn').addEventListener('click', function () { showVideo(); });
   $('#refreshBtn').addEventListener('click', function () { load(false); if (stack.length && stack[stack.length - 1].kind === 'usage') fetchUsage(); });
   $('#usageBtn').addEventListener('click', function () { if (!stack.length || stack[stack.length - 1].kind !== 'usage') go('usage'); fetchUsage(); });
   document.addEventListener('visibilitychange', function () {

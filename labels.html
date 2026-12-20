@@ -18,23 +18,38 @@
   button.go { background: var(--red); color: #fff; border-color: var(--red); font-weight: 700; }
   .picks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 4px; }
   .picks label { font-weight: 500; white-space: nowrap; }
-  .sheet-list { display: flex; flex-wrap: wrap; gap: 16px; padding: 0 16px 40px; justify-content: center; }
-  .label { background: #fff; border: 1px dashed #B9B2A8; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; }
-  .label .hid { font-weight: 900; line-height: 1; letter-spacing: .02em; }
-  .label .cap { font-weight: 700; color: #333; }
-  .label .qr { position: relative; }
-  .label .qr svg { display: block; width: 100%; height: 100%; }
-  .label .qr img { position: absolute; left: 50%; top: 50%; width: 22%; height: 22%; transform: translate(-50%,-50%); border: 0.035in solid #fff; border-radius: 12%; background: #fff; }
-  .label .co { font-weight: 800; color: var(--red); letter-spacing: .02em; }
-  .label .foot { color: #000; font-weight: 600; line-height: 1.25; }
-  .label .code { font-family: ui-monospace, Menlo, Consolas, monospace; color: #222; }
   .tips { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; line-height: 1.45; font-size: 15px; }
   .msg { padding: 40px 16px; text-align: center; color: var(--muted); }
+  .sheet-list { display: flex; flex-wrap: wrap; gap: 16px; padding: 0 16px 40px; justify-content: center; }
+  /* one sticker = 6 x 5 in: QR + captions on the left, number on the right; 2 stickers per 6 x 10 label */
+  .page { background: #fff; overflow: hidden; display: flex; flex-direction: column; }
+  .label { width: 6in; height: 5in; display: flex; align-items: center; padding: 0.25in 0.25in; gap: 0.2in; background: #fff; }
+  .page .label + .label { border-top: 1px dashed #BBB; }
+  .label .left { width: 2in; flex: none; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.06in; }
+  .label .qr { position: relative; width: 2in; height: 2in; }
+  .label .qr svg { display: block; width: 100%; height: 100%; }
+  .label .qr img { position: absolute; left: 50%; top: 50%; width: 22%; height: 22%; transform: translate(-50%,-50%); border: 0.03in solid #fff; border-radius: 12%; background: #fff; }
+  .label .co { font-weight: 800; color: var(--red); font-size: 0.2in; white-space: nowrap; }
+  .label .foot { color: #000; font-weight: 600; font-size: 0.14in; line-height: 1.25; }
+  .label .code { font-family: ui-monospace, Menlo, Consolas, monospace; color: #222; font-size: 0.12in; }
+  .label .big { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .label .num { line-height: 1; white-space: nowrap; color: #000; }
+  .label .txt { display: flex; flex-direction: column; align-items: center; gap: 0.06in; }
+  /* portrait: 5 x 6 in, number on top, QR + captions side by side under it; 2 stickers side by side along the label */
+  .label.port { width: 5in; height: 6in; flex-direction: column; justify-content: center; gap: 0.25in; overflow: hidden; }
+  .label.port .big { order: -1; flex: none; width: 100%; height: auto; }
+  .label.port .num { line-height: 0.8; }
+  .label.port .left { width: 100%; flex-direction: row; justify-content: center; gap: 0.15in; text-align: left; }
+  .label.port .qr { width: 1.6in; height: 1.6in; flex: none; }
+  .label.port .txt { align-items: flex-start; width: 2.4in; }
+  .row { display: flex; width: 10in; height: 6in; background: #fff; }
+  .row .label + .label { border-top: 0; border-left: 1px dashed #BBB; }
+  @media screen { .page { box-shadow: 0 0 0 1px #B9B2A8; zoom: 0.6; } }
   @media print {
     body { background: #fff; }
     .bar { display: none; }
     .sheet-list { display: block; padding: 0; }
-    .label { border: 0; page-break-after: always; break-after: page; margin: 0 auto; }
+    .page { page-break-after: always; break-after: page; }
   }
 </style>
 <style id="sizeCss"></style>
@@ -46,16 +61,10 @@
   <p>The sticker doesn't show a position, because hoists move. If one ends up on the wrong hoist, swap the codes in the Sheet (Equipment tab, "QR code" column). There's no need to reprint.</p>
   <div class="ctl">
     <label>Plant <select id="plant"></select></label>
-    <label>Sticker size <select id="size">
-      <option value="6x10half">6 × 10 label, 2 per label (cut to 6 × 5)</option>
-      <option value="6x10quarter">6 × 10 label, 4 per label (cut to 3 × 5)</option>
-      <option value="6x10">6 × 10 label, 1 per label</option>
-      <option value="4x6">4 × 6 label</option>
-      <option value="letter">Letter paper, one per page</option>
-    </select></label>
+    <label>Copies of each <select id="copies"><option>1</option><option selected>2</option><option>3</option></select></label>
     <button class="go" id="printBtn">🖨 Print</button>
   </div>
-  <div class="tips"><b>Print settings (SATO 6 × 10 labels):</b> Printer = the SATO. Paper size = <b>6 × 10 in</b> (if it isn't in the list, open the SATO's Printing Preferences, set the label to 6.00 wide × 10.00 long, then print again). Layout = Portrait. Margins = None. Scale = Default / 100% (not "Fit"). Headers and footers = off. The preview should show one full 6 × 10 label per page with 2 stickers filling it.</div>
+  <div class="tips"><b>Print settings (SATO):</b> Paper size = <b>6 × 10 in</b> (if it shows "Custom" or a small label, click <i>Print using system dialog</i> › <i>Preferences</i> and set Width 6.000, Height 10.000). Layout = Portrait. Margins = None. Scale = 100%. Pages = All. Each 6 × 10 label holds 2 stickers; cut on the dashed line.</div>
   <div><button id="all">Select all</button> <button id="none">Clear</button></div>
   <div class="picks" id="picks"></div>
 </div>
@@ -64,13 +73,8 @@
 (function () {
   'use strict';
   var PLANTS = { NBT: 'Newberrytown', ST: 'Strinestown' };
-  var SIZES = { // inches: page w/h, qr, number font, cap font, footer font
-    '4x6': { w: 4, h: 6, qr: 2.5, hid: 0.8, cap: 0.28, co: 0.28, foot: 0.17 },
-    '6x10quarter': { w: 3, h: 5, page: [6, 10], per: 4, qr: 2.3, hid: 0.45, cap: 0.18, co: 0.19, foot: 0.12, pad: 0.12 },
-    '6x10half': { w: 6, h: 5, page: [6, 10], per: 2, qr: 2.55, hid: 0.55, cap: 0.22, co: 0.26, foot: 0.17, pad: 0.15 },
-    '6x10': { w: 6, h: 10, qr: 4.4, hid: 1.5, cap: 0.45, co: 0.45, foot: 0.3 },
-    'letter': { w: 8.5, h: 11, qr: 5.5, hid: 1.5, cap: 0.5, co: 0.5, foot: 0.3 }
-  };
+  // One fixed look so every sticker matches (Mark 12/16): Bahnschrift Bold, 3 in numbers, tall 5 x 6 stickers.
+  var NUM_FONT = ['Bahnschrift, "DIN Alternate", Arial, sans-serif', 700], NUM_IN = 3;
   var D = null;
   try { D = JSON.parse(localStorage.getItem('monarch_data') || 'null'); } catch (e) { D = null; }
   var box = document.getElementById('labels');
@@ -80,10 +84,10 @@
   if (!hoists.length) { box.innerHTML = '<div class="msg">No hoist codes yet. In the Sheet, run Monarch › First-time setup once (Code.gs 1.7 or newer), then refresh the app and try again.</div>'; return; }
   var base = location.href.replace(/[?#].*$/, '').replace(/labels\.html$/, '');
   var qs = new URLSearchParams(location.search);
-  var plantSel = document.getElementById('plant'), sizeSel = document.getElementById('size');
+  var plantSel = document.getElementById('plant'), copiesSel = document.getElementById('copies');
   D.user.plants.forEach(function (p) { var o = document.createElement('option'); o.value = p; o.textContent = PLANTS[p]; plantSel.appendChild(o); });
   if (qs.get('plant') && D.user.plants.indexOf(qs.get('plant')) >= 0) plantSel.value = qs.get('plant');
-  try { localStorage.removeItem('monarch_label_size'); if (localStorage.getItem('monarch_label_size2')) sizeSel.value = localStorage.getItem('monarch_label_size2'); } catch (e) {}
+  try { ['monarch_label_size', 'monarch_label_size2', 'monarch_label_font', 'monarch_label_numh', 'monarch_label_orient'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
 
   function hid(e) { return (String(e.name).match(/\bH-\w+/) || [e.id.replace(/^\w+-/, '')])[0]; }
   function cap(e) {
@@ -102,35 +106,48 @@
     var q = qrcode(0, 'H'); q.addData(text); q.make();
     return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   }
+  function bigNum(e) { return hid(e).replace(/^H-/i, ''); }
+  function capRatio(font, weight) { // digit height as a share of font size, measured in the real font
+    var c = document.createElement('canvas').getContext('2d');
+    c.font = weight + ' 200px ' + font;
+    var m = c.measureText('8');
+    return m.actualBoundingBoxAscent ? m.actualBoundingBoxAscent / 200 : 0.72;
+  }
   function draw() {
-    var z = SIZES[sizeSel.value];
+    var f = NUM_FONT, fs = NUM_IN * 96 / capRatio(f[0], f[1]);
     document.getElementById('sizeCss').textContent =
-      '@page { size: ' + (z.page ? z.page[0] + 'in ' + z.page[1] : z.w + 'in ' + z.h) + 'in; margin: 0; }' +
-      // several stickers per label: group them into label-sized pages with light cut lines
-      (z.per ? '.pg { width: ' + z.page[0] + 'in; height: ' + z.page[1] + 'in; display: flex; flex-wrap: wrap; align-content: flex-start; background: #fff; }' +
-        '.pg .label { border: 0; outline: 1px dashed #BBB; outline-offset: -0.5px; page-break-after: auto; break-after: auto; }' +
-        '@media print { .pg { page-break-after: always; break-after: page; } } @media screen { .pg { zoom: 0.55; border: 1px solid #B9B2A8; } .pg .label { zoom: 1; } }' : '') +
-      '.label { width: ' + z.w + 'in; height: ' + z.h + 'in; padding: ' + (z.pad || 0.3) + 'in; gap: ' + (z.h * 0.025) + 'in; }' +
-      '.label .qr { width: ' + z.qr + 'in; height: ' + z.qr + 'in; }' +
-      '.label .hid { font-size: ' + z.hid + 'in; } .label .cap { font-size: ' + z.cap + 'in; }' +
-      '.label .co { font-size: ' + z.co + 'in; } .label .foot { font-size: ' + z.foot + 'in; } .label .code { font-size: ' + (z.foot * 0.8) + 'in; }' +
-      (z.per ? '' : '@media screen { .label { zoom: ' + (z.w <= 4 ? 0.75 : 0.5) + '; } }');
+      '@page { size: 6in 10in; margin: 0; } .page { width: 6in; height: 10in; position: relative; }' +
+      // tall stickers sit side by side along the 10 in label, so the pair is turned a quarter turn for printing
+      '@media print { .row { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: translateX(6in) rotate(90deg); } }' +
+      '@media screen { .page:has(.row) { width: 10in; height: 6in; } }' +
+      '.label .num { font-family: ' + f[0] + '; font-weight: ' + f[1] + '; }';
     var on = {};
     Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { if (c.checked) on[c.dataset.id] = 1; });
     var L = list().filter(function (e) { return on[e.id]; });
+    var n = +copiesSel.value || 1, all = [];
+    L.forEach(function (e) { for (var i = 0; i < n; i++) all.push(e); });
+    var port = true;
     var one = function (e) {
-      return '<div class="label"><div class="hid">' + esc(hid(e)) + '</div>' + (cap(e) ? '<div class="cap">' + esc(cap(e)) + '</div>' : '') +
+      return '<div class="label' + (port ? ' port' : '') + '"><div class="left">' +
         '<div class="qr">' + qrSvg(base + '?q=' + e.qr) + '<img src="icons/icon-192.png" alt=""></div>' +
-        '<div class="co">Monarch Products</div><div class="foot">Please scan for hoist history and to log all service and inspections.</div><div class="code">' + esc(e.qr) + '</div></div>';
+        '<div class="txt"><div class="co">Monarch Products</div><div class="foot">Scan for hoist history and to log all service and inspections.</div><div class="code">' + esc(e.qr) + '</div></div></div>' +
+        '<div class="big"><div class="num">' + esc(bigNum(e)) + '</div></div></div>';
     };
     var html = '';
-    if (z.per) { for (var i = 0; i < L.length; i += z.per) html += '<div class="pg">' + L.slice(i, i + z.per).map(one).join('') + '</div>'; }
-    else html = L.map(one).join('');
-    box.innerHTML = L.length ? html : '<div class="msg">No hoists picked.</div>';
+    for (var i = 0; i < all.length; i += 2) {
+      var two = all.slice(i, i + 2).map(one).join('');
+      html += '<div class="page">' + (port ? '<div class="row">' + two + '</div>' : two) + '</div>';
+    }
+    box.innerHTML = all.length ? html : '<div class="msg">No hoists picked.</div>';
+    Array.prototype.forEach.call(box.querySelectorAll('.num'), function (el) { // set height, shrink only if too wide (e.g. 3 characters)
+      el.style.fontSize = fs + 'px';
+      var room = el.parentNode.clientWidth * 0.96;
+      if (el.scrollWidth > room) el.style.fontSize = Math.floor(fs * room / el.scrollWidth) + 'px';
+    });
   }
   plantSel.onchange = function () { picks(); draw(); };
-  sizeSel.onchange = function () { try { localStorage.setItem('monarch_label_size2', sizeSel.value); } catch (e) {} draw(); };
   document.getElementById('picks').onchange = draw;
+  copiesSel.onchange = draw;
   document.getElementById('all').onclick = function () { Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { c.checked = true; }); draw(); };
   document.getElementById('none').onclick = function () { Array.prototype.forEach.call(document.querySelectorAll('#picks input'), function (c) { c.checked = false; }); draw(); };
   document.getElementById('printBtn').onclick = function () { window.print(); };

@@ -569,6 +569,52 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .hf-in::-webkit-outer-spin-button, .hf-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .hf-ok { width: 42px; height: 42px; border-radius: 10px; border: 1.5px solid var(--green); background: #fff; color: var(--green); font-size: 18px; flex: none; margin-left: 4px; }
 .hf-crow.ok .hf-ok { background: var(--green); color: #fff; }
+/* 6.2 (Mark 12/17): report form - who gets emailed, and "Already fixed" */
+.mail-who { margin: 10px 0 2px; color: #555; font-size: 14px; }
+.fixed-box #fixedWrap { margin-top: 10px; padding: 10px 12px; border-left: 3px solid #2E7D32; background: #F1F8F2; border-radius: 6px; }
+.fixed-box #fixedWrap .field:last-child { margin-bottom: 0; }
+
+/* 6.4 Help videos list + "Help videos are here" hint */
+.vid-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; }
+.help-list { display: flex; flex-direction: column; gap: 6px; }
+.help-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--bg, #F6F1EA); border: 1px solid var(--line, #E6DDD2); border-radius: 12px; padding: 8px 10px; font: inherit; color: inherit; cursor: pointer; }
+.help-row:active { background: #EFE6DA; }
+.help-row.whole { border-style: dashed; }
+.help-thumb { flex: 0 0 auto; width: 40px; height: 56px; border-radius: 6px; background: #333 center/cover no-repeat; position: relative; }
+.help-thumb.wide { width: 56px; height: 40px; }
+.help-thumb i { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-style: normal; font-size: 16px; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+.help-txt { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.help-txt b { font-size: 15.5px; }
+.help-txt small { color: var(--muted); font-size: 13px; }
+.help-len { flex: 0 0 auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.help-len em { color: #2E7D32; font-style: normal; font-weight: 700; margin-right: 4px; }
+.help-hint { position: fixed; z-index: 55; width: min(290px, calc(100vw - 24px)); background: #2B211B; color: #fff; border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.help-hint::before { content: ''; position: absolute; top: -7px; right: var(--arrow, 18px); width: 14px; height: 14px; background: #2B211B; transform: rotate(45deg); }
+.help-hint b { font-size: 16px; }
+.help-hint .hh-btns { display: flex; gap: 8px; margin-top: 6px; }
+.help-hint button { flex: 1; border: 0; border-radius: 8px; padding: 9px 10px; font: inherit; font-weight: 700; }
+.help-hint .hh-show { background: #C8102E; color: #fff; }
+.help-hint .hh-ok { background: rgba(255,255,255,.14); color: #fff; }
+.howto-btn.pulse { animation: helpPulse 1.6s ease-in-out infinite; border-radius: 50%; }
+@keyframes helpPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,.7); } 50% { box-shadow: 0 0 0 7px rgba(255,255,255,0); } }
+
+/* Count sheets (6.5, Mark 12/18-12/20): gaskets, mesh rolls, mesh sheets, mastic */
+.cnt-chip { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 1px 6px; margin: 2px 4px 0 0; background: var(--tan-soft); color: var(--muted); vertical-align: 2px; }
+.cnt-chip.ga { background: #E7EEF5; color: #2E4A5C; }
+.cnt-q { font-size: 22px; font-weight: 800; min-width: 54px; text-align: right; line-height: 1.1; }
+.cnt-q small { display: block; font-size: 11px; font-weight: 600; color: var(--muted); }
+.cnt-row.low { box-shadow: inset 4px 0 0 var(--red); }
+.cnt-row.low .cnt-q { color: var(--red); }
+.cnt-crow .hf-size { font-size: 18px; }
+.cnt-fr { width: 48px; text-align: center; font-weight: 800; font-size: 17px; flex: none; line-height: 1.1; }
+.cnt-fr small { display: block; font-size: 10px; font-weight: 600; color: var(--muted); }
+.hf-in.frac { width: 64px; font-size: 17px; }
+.cnt-big { font-size: 40px; font-weight: 900; margin: 8px 0; } .cnt-big span { font-size: 16px; font-weight: 600; color: var(--muted); }
+.cnt-yr { font-weight: 800; width: 44px; flex: none; }
+.cnt-ord { display: inline-block; margin: 0 12px 2px 0; font-size: 14px; white-space: nowrap; }
+.cnt-truck .walk-bar i { background: var(--amber); } .cnt-truck.full .walk-bar i { background: var(--green); } .cnt-truck.over .walk-big { color: var(--red); }
+.cnt-mail { white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font: 14px/1.45 ui-monospace, Menlo, Consolas, monospace; margin: 0; }
+.cnt-tip { color: #6B4E16; font-size: 13px; font-weight: 600; margin-top: 4px; } .cnt-tip .link { font-size: 13px; padding: 0; margin: 0 0 0 4px; }
 /* Mark 12/16: phone = one roomy column across the screen; computer = the four columns packed together */
 @media (max-width: 999px) {
   .hf-sheet .hf-table { width: 100%; }

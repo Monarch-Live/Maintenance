@@ -148,7 +148,7 @@
     var done = function () { if (key) delete pending[key]; };
     return req.then(function (r) { return r.json(); }).then(function (res) {
       done();
-      if (body && body.rid) outboxRemove(body.rid); // the script answered (saved, or said why not): nothing to resend
+      if (body && body.rid) { if (res.ok) outboxRemove(body.rid); else outboxHold(body.rid, res.error || 'It was not saved.'); } // not saved: kept on the phone until they fix or discard it
       if (!res.ok) { var e = new Error(res.error || 'Something went wrong'); e.code = res.code; throw e; }
       if (res.data) setData(res.data);
       else if (res.stock) setStock(res.stock); // Inventory saves send back just the stock list
@@ -169,31 +169,85 @@
   function newRid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function outbox() { try { return JSON.parse(store('monarch_outbox') || '[]') || []; } catch (e) { return []; } }
   function outboxSave(list) {
-    try { localStorage.setItem('monarch_outbox', JSON.stringify(list)); }
-    catch (e) { try { localStorage.setItem('monarch_outbox', JSON.stringify(list.map(function (x) { // too big (photos): keep the words at least
-      var p = Object.assign({}, x.payload); delete p.photo; delete p.photos; delete p.file; return Object.assign({}, x, { payload: p }); }))); } catch (e2) { /* give up */ } }
+    var put = function () { try { localStorage.setItem('monarch_outbox', JSON.stringify(list)); return true; } catch (e) { return false; } };
+    for (var i = 0; !put() && i < list.length; i++) { // too big (photos): drop photos one entry at a time, keep the words, and say so later
+      var p = Object.assign({}, list[i].payload), had = p.photo || (p.photos && p.photos.length) || p.file;
+      delete p.photo; delete p.photos; delete p.file;
+      list[i] = Object.assign({}, list[i], { payload: p, lost: list[i].lost || !!had });
+    }
   }
-  function outboxAdd(x) { var l = outbox().filter(function (o) { return o.rid !== x.rid; }); l.push(x); outboxSave(l); }
+  function outboxAdd(x) { // sent again: keep the first time and its name (the Sheet only remembers an id for 6 hours)
+    var l = outbox(), was = l.find(function (o) { return o.rid === x.rid; });
+    if (was) { x.at = was.at; x.label = x.label || was.label; if (was.lost && !(x.payload.photo || (x.payload.photos || []).length || x.payload.file)) x.lost = true; }
+    l = l.filter(function (o) { return o.rid !== x.rid; }); l.push(x); outboxSave(l);
+  }
   function outboxRemove(rid) { var l = outbox(), m = l.filter(function (o) { return o.rid !== rid; }); if (m.length !== l.length) outboxSave(m); }
+  function outboxHold(rid, why) { outboxSave(outbox().map(function (o) { return o.rid === rid ? Object.assign({}, o, { hold: why }) : o; })); }
+  function outboxDropJob(rid) { outboxSave(outbox().filter(function (o) { return String(o.rid).indexOf(rid + '-') !== 0; })); }
+  // Still being sent, or already on the red bar / open in the form: not "from before"
+  function outboxBusy(o) {
+    var f = !sheetWrap.hidden && $('form', sheet), on = function (rid) { return rid && String(o.rid).indexOf(rid + '-') === 0; };
+    return jobs.some(function (j) { return on(j.rid); }) || (f && on(f._rid));
+  }
+  function outboxMine(o) { return !QRMODE || !!(o.payload && o.payload.q); }
+  function heldList() { return outbox().filter(function (o) { return o.hold && outboxMine(o) && !outboxBusy(o); }); }
   // App opened again: send what never got an answer last time (the id makes sure nothing is saved twice).
+  // More than 5 hours old: the Sheet may no longer know the id, so ask the person instead of guessing (12/21; it used to be dropped).
   function resendOutbox() {
-    var list = outbox().filter(function (o) { return Date.now() - o.at < 5 * 3600 * 1000; });
-    outboxSave(list);
-    list.reduce(function (pr, o) {
-      return pr.then(function () {
-        return api(o.action, o.payload).then(function (r) { toast('✓ Sent from before: ' + (o.label || r.message || 'saved')); })
-          .catch(function (e) { if (!/fetch|network|load failed/i.test(e.message)) toast('Not saved from before (' + (o.label || o.action) + '): ' + e.message, true); });
-      });
-    }, Promise.resolve());
+    outboxSave(outbox().map(function (o) {
+      return !o.hold && !outboxBusy(o) && Date.now() - o.at >= 5 * 3600 * 1000 ? Object.assign({}, o, { hold: 'It never got an answer, so it may or may not have been saved. Check the app before you send it again.' }) : o;
+    }));
+    renderJobs();
+    outbox().filter(function (o) { return !o.hold && outboxMine(o) && !outboxBusy(o); }).reduce(function (pr, o) {
+      return pr.then(function () { return outboxSend(o).catch(function (e) { if (isNetErr(e)) resent = false; }); }); // no signal: try again at the next refresh
+    }, Promise.resolve()).then(renderJobs);
+  }
+  function isNetErr(e) { return /fetch|network|load failed/i.test(e.message); }
+  function outboxSend(o) {
+    return api(o.action, o.payload).then(function (r) {
+      toast('✓ Sent from before: ' + (o.label || r.message || 'saved'));
+      if (o.lost) { var l = outbox(); l.push({ rid: o.rid + '-photo', action: o.action, payload: {}, label: o.label, at: o.at, note: true, hold: 'This was saved, but the photo didn’t fit on the phone while it waited. Please add the photo again in the app.' }); outboxSave(l); }
+      renderJobs();
+    });
+  }
+  function heldText(o) { // what they typed, so they can tell which one it is
+    var p = o.payload || {}, eq = p.equip && D ? equipName(p.equip) : '';
+    return [eq].concat(['item', 'problem', 'text', 'fix', 'note', 'notes', 'count', 'qty', 'value'].map(function (k) { return typeof p[k] === 'string' || typeof p[k] === 'number' ? String(p[k]).slice(0, 140) : ''; })).filter(Boolean).join(' · ');
+  }
+  function heldSheet() {
+    var l = heldList(); if (!l.length) { renderJobs(); return; }
+    openSheet('<h3>Not sent yet</h3><div class="sub">These were saved on this phone but didn’t make it to the app’s records.</div>' + l.map(function (o) {
+      var d = new Date(o.at), t = heldText(o);
+      return '<div class="held"><b>' + esc(o.label || 'Entry') + '</b><div class="meta">' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (t ? ' · ' + esc(t) : '') + '</div>' +
+        '<div class="held-why">' + esc(o.hold) + (o.lost ? ' The photo didn’t fit on the phone, so add it again afterwards.' : '') + '</div>' +
+        '<div class="btn-row">' + (o.note ? '<button type="button" class="btn btn-plain" data-act="heldDrop" data-note="1" data-id="' + esc(o.rid) + '">OK, got it</button>' :
+          '<button type="button" class="btn btn-red" data-act="heldSend" data-id="' + esc(o.rid) + '">Send again</button><button type="button" class="btn btn-plain" data-act="heldDrop" data-id="' + esc(o.rid) + '">Discard</button>') + '</div></div>';
+    }).join(''), function () { closeSheet(); return null; }, { wait: true });
+    $('#saveBtn').textContent = 'Close';
+    var c = sheet.querySelector('[data-act=cancel]'); if (c) c.hidden = true;
+  }
+  function heldSend(rid) {
+    var o = outbox().find(function (x) { return x.rid === rid; }); if (!o) return;
+    outboxSave(outbox().map(function (x) { return x.rid === rid ? Object.assign({}, x, { at: Date.now(), hold: '' }) : x; }));
+    closeSheet(); showBusy('Sending…');
+    outboxSend(o).catch(function (e) {
+      if (isNetErr(e)) outboxHold(rid, 'No connection. Try again when you have signal.');
+      toast('Not sent: ' + friendlyErr(e), true);
+    }).then(function () { hideBusy(); renderJobs(); if (heldList().length) heldSheet(); });
+  }
+  function heldDrop(rid, note) {
+    if (!note && !confirm('Discard this entry? It will not be saved.')) return;
+    outboxRemove(rid); closeSheet(); renderJobs(); if (heldList().length) heldSheet();
   }
   function friendlyErr(e) { return /Failed to fetch|NetworkError|Load failed/.test(e.message) ? 'No connection.' : e.message; }
   function renderJobs() {
     var bar = $('#jobBar');
-    if (!bar) { bar = document.createElement('button'); bar.id = 'jobBar'; bar.type = 'button'; document.body.appendChild(bar); bar.onclick = reopenJob; }
-    var failed = jobs.filter(function (j) { return j.failed; }), sending = jobs.length - failed.length;
-    bar.hidden = !jobs.length;
-    document.body.classList.toggle('has-jobbar', !!jobs.length);
-    bar.className = 'jobbar' + (failed.length ? ' bad' : '');
+    if (!bar) { bar = document.createElement('button'); bar.id = 'jobBar'; bar.type = 'button'; document.body.appendChild(bar); bar.onclick = function () { if (jobs.length) reopenJob(); else if (sheetWrap.hidden) heldSheet(); }; }
+    var failed = jobs.filter(function (j) { return j.failed; }), sending = jobs.length - failed.length, held = jobs.length ? [] : heldList();
+    bar.hidden = !jobs.length && !held.length;
+    document.body.classList.toggle('has-jobbar', !bar.hidden);
+    bar.className = 'jobbar' + (failed.length || held.length ? ' bad' : '');
+    if (held.length) { bar.innerHTML = '⚠ <b>Not sent:</b> ' + (held.length === 1 ? esc(held[0].label || 'an entry from before') : held.length + ' entries from before') + '. <u>Tap to look</u>'; return; }
     bar.innerHTML = failed.length ? '⚠ <b>Not saved:</b> ' + esc(failed[0].label) + '. ' + esc(failed[0].error) + ' <u>Tap to fix</u>' + (failed.length > 1 ? ' (+' + (failed.length - 1) + ')' : '')
       : '<span class="jb-spin"></span> Sending' + (sending > 1 ? ' ' + sending + ' things' : ': ' + esc(jobs[0] ? jobs[0].label : '')) + '…';
   }
@@ -201,8 +255,9 @@
     var j = jobs.find(function (x) { return x.failed; });
     if (!j) return;
     if (!sheetWrap.hidden) { toast('Finish or cancel the open form first.', true); return; }
-    jobs.splice(jobs.indexOf(j), 1); renderJobs();
-    sheet.innerHTML = ''; sheet.appendChild(j.form); sheetWrap.hidden = false; sheet.scrollTop = 0;
+    jobs.splice(jobs.indexOf(j), 1);
+    sheet.innerHTML = ''; sheet.appendChild(j.form); sheetWrap.hidden = false; sheet.scrollTop = 0; renderJobs();
+    j.form._dirty = true; j.form._failed = true; // Cancel asks first, then really drops it
     pendingPhotos = j.photos; pendingFile = j.file; renderPrevs();
     var btn = $('#saveBtn', j.form); btn.disabled = false; btn.textContent = j.saveText;
     var er = $('#formErr', j.form); er.hidden = false; er.textContent = j.error + ' Tap ' + j.saveText + ' to try again.';
@@ -228,7 +283,7 @@
 
   function load(quiet) {
     var btn = $('#refreshBtn'); btn.classList.add('spin');
-    return api('load').then(function () { D.offline = false; render(); setTimeout(nextPrompt, 450); setTimeout(usagePing, 1500); if (!resent) { resent = true; if (!QRMODE) resendOutbox(); } })
+    return api('load').then(function () { D.offline = false; render(); setTimeout(nextPrompt, 450); setTimeout(usagePing, 1500); if (!resent) { resent = true; resendOutbox(); } })
       .catch(function (e) {
         if (e.code === 'BADTOKEN' && QRMODE) return showMessage('Sticker not recognized', 'This hoist sticker isn\u2019t on Monarch\u2019s list any more. Please let Monarch know, or use the hoist link Monarch gave you.');
         if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return askForLink('Link not recognized', 'This app tried the code <b>' + esc(TOKEN) + '</b>, which isn\u2019t on the list.'); }
@@ -920,6 +975,9 @@
   }
   function cntQty(i) { return i.step < 1 ? cntFrac(i.qty) : (i.qty === null ? '–' : i.qty); }
   function cntLow(i) { return i.qty !== null && i.orderPoint !== null && i.qty <= i.orderPoint; }
+  // 6.7 (Mark 12/20): an order already placed shows "On order" and is left out of the next order
+  function cntNeed(i) { return cntLow(i) && !i.onOrder; }
+  function cntOnOrder(i) { return i.onOrder ? '<span class="pill amber">On order ' + i.onOrder.q + (i.onOrder.d ? ' · ' + short(i.onOrder.d) : '') + '</span>' : ''; }
   function cntLast(name, pl) { // newest count on this list at this plant
     var best = null;
     cntItems(name, pl).forEach(function (i) { if (i.counted && (!best || i.counted > best.date)) best = { date: i.counted, by: i.by }; });
@@ -969,7 +1027,7 @@
     return got / 36;
   }
   function cntSoon(i) { // months until the order point, or null. Only when the same supplier already has something on this order.
-    if (i.list === 'Mastic' || i.qty === null || i.orderPoint === null || cntLow(i) || !i.orderQty) return null;
+    if (i.list === 'Mastic' || i.onOrder || i.qty === null || i.orderPoint === null || cntLow(i) || !i.orderQty) return null;
     var sup = (i.supplier || '').toLowerCase(), l = cntList(i.list);
     if (!cntItems(i.list).some(function (o) { return o.id !== i.id && (o.supplier || '').toLowerCase() === sup && cntOrderQty(o, l) > 0; })) return null;
     var u = cntUsePerMonth(i); if (!u) return null;
@@ -986,7 +1044,7 @@
     var h = '<h1 class="detail-h">Counts</h1><div class="sub">' + PLANTS[plant] + (D.counts && D.counts.canOrder ? ' · tap a list to count it, see what was bought when, or build an order' : ' · tap a list to count it') + '</div>';
     if (!ls.length) return h + '<div class="empty">Nothing to count at ' + PLANTS[plant] + '.</div>';
     h += '<div class="card" style="margin-top:12px">' + ls.map(function (l) {
-      var st = cntStatus(l, plant), its = cntItems(l.name, plant), low = its.filter(cntLow).length;
+      var st = cntStatus(l, plant), its = cntItems(l.name, plant), low = its.filter(cntNeed).length;
       return '<button class="row" data-act="cntOpen" data-id="' + esc(l.name) + '"><span class="dot' + (st.pill.indexOf('red') > 0 ? ' red' : '') + '"></span><span class="main"><div class="title">' + esc(l.title) + ' ' + st.pill + '</div>' +
         '<div class="meta">' + its.length + ' item' + (its.length === 1 ? '' : 's') + ' · ' + st.txt + '</div></span>' +
         (low && D.counts.canOrder ? '<span class="pill red">' + low + ' low</span>' : '') + '<span class="chev">›</span></button>';
@@ -1009,7 +1067,7 @@
       if (own && (i.orders || []).length) meta.push(cntOrderFreq(i));
       if (own && cntTwoTip(i)) meta.push('<span class="cnt-tip">💡 Order 2 at a time</span>');
       if (own && cntSoon(i) !== null) meta.push('<span class="cnt-tip">🚚 Order point in ' + cntSoonText(cntSoon(i)) + '</span>');
-      return '<button class="row cnt-row' + (cntLow(i) ? ' low' : '') + '" data-act="cntItem" data-id="' + esc(i.id) + '"><span class="main"><div class="title">' + esc(i.item) + ' ' + cntChips(i) + '</div>' +
+      return '<button class="row cnt-row' + (cntNeed(i) ? ' low' : '') + '" data-act="cntItem" data-id="' + esc(i.id) + '"><span class="main"><div class="title">' + esc(i.item) + ' ' + cntChips(i) + (own ? ' ' + cntOnOrder(i) : '') + '</div>' +
         (meta.length ? '<div class="meta">' + meta.join(' · ') + '</div>' : '') + '</span>' +
         '<span class="cnt-q">' + cntQty(i) + (i.unit ? '<small>' + esc(i.unit) + '</small>' : '') + '</span><span class="chev">›</span></button>';
     }).join('') + '</div>';
@@ -1018,8 +1076,9 @@
   }
   function cntItemSheet(id) {
     var i = D.counts.items.find(function (x) { return x.id === id; }); if (!i) return;
-    var own = D.counts.canOrder, h = '<h3>' + esc(i.item) + '</h3><div class="sub">' + cntChips(i) + ' ' + PLANTS[i.plant] + '</div>' +
+    var own = D.counts.canOrder, h = '<h3>' + esc(i.item) + '</h3><div class="sub">' + cntChips(i) + ' ' + PLANTS[i.plant] + (i.onOrder && (own || D.counts.canReceive) ? ' ' + cntOnOrder(i) : '') + '</div>' +
       '<div class="cnt-big">' + cntQty(i) + ' <span>' + esc(i.unit || 'on hand') + '</span></div>';
+    if (i.onOrder && D.counts.canReceive) h += '<button type="button" class="btn btn-outline btn-block" style="margin:8px 0" data-act="cntCame" data-id="' + esc(i.id) + '">It came in</button>'; // Mark 12/21
     if (own && cntTwoTip(i)) h += '<div class="cnt-tip">💡 ' + cntTwoTip(i) + '</div>';
     if (own) h += '<div class="sub">' + [i.orderPoint !== null ? 'Order point ' + i.orderPoint : '', i.orderQty ? 'Order qty ' + i.orderQty : '', i.clamps ? i.clamps + ' clamp' + (i.clamps === 1 ? '' : 's') + (i.clampNo ? ' ' + esc(i.clampNo) : '') : '', i.supplier ? esc(i.supplier) : ''].filter(Boolean).join(' · ') + '</div>';
     if (i.notes) h += '<div class="sub">' + esc(i.notes) + '</div>';
@@ -1036,6 +1095,15 @@
     openSheet(h, function () { closeSheet(); return null; }, { wait: true });
     $('#saveBtn').textContent = 'Done';
     var c = sheet.querySelector('[data-act=cancel]'); if (c) c.hidden = true;
+  }
+  // An order arrived: no waiting for the next count to clear "On order" (Mark 12/21)
+  function cntCame(id) {
+    var i = D.counts.items.find(function (x) { return x.id === id; }); if (!i || !i.onOrder) return;
+    openSheet('<h3>' + esc(i.item) + ' came in</h3><div class="sub">' + i.onOrder.q + ' ordered' + (i.onOrder.d ? ' ' + short(i.onOrder.d) : '') + '. This takes off the “On order” tag.</div>' +
+      '<div class="field"><label>How many on hand now? <span class="hint">(leave blank if you didn’t count)</span></label><input type="number" name="qty" inputmode="' + (i.step < 1 ? 'decimal' : 'numeric') + '" min="0" step="' + i.step + '"></div>' +
+      '<div class="hint">The app shows ' + (i.qty === null ? 'no count yet' : cntQty(i)) + ' from the last count.</div>',
+      function (v) { return api('cntReceived', { id: id, qty: v.qty }); });
+    $('#saveBtn').textContent = 'Mark received';
   }
   // The count screen keeps what's typed on this phone until it's saved
   function cntKey(name) { return 'monarch_cnt_' + name + '_' + plant; }
@@ -1086,18 +1154,18 @@
   }
   // Owners: build an order (mastic counts up to a truckload). Emailed to Mark only, then logged as ordered.
   var cntOrd = {};
-  function cntOrderQty(i, l) { if (i.id in cntOrd) return cntOrd[i.id]; return i.orderQty && (l.prefill === 'all' || cntLow(i)) ? i.orderQty : 0; }
+  function cntOrderQty(i, l) { if (i.id in cntOrd) return cntOrd[i.id]; return i.orderQty && !i.onOrder && (l.prefill === 'all' || cntLow(i)) ? i.orderQty : 0; }
   function cntOrderPage(name) {
     var l = cntList(name); if (!l || !D.counts.canOrder) return cntListPage(name);
     var its = cntItems(name), tot = its.reduce(function (s, i) { return s + cntOrderQty(i, l); }, 0), tk = D.counts.truckSkids;
     var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">' + esc(l.title) + ' order</h1>' +
-      '<div class="sub">' + (l.truck ? 'Fill a truck. ' : 'Starts with the order qty for everything at or below its order point. 🚚 = getting close: add it now to save freight. ') + 'It’s emailed to you only (' + esc(D.counts.orderTo || 'Count order email not set') + '), ready to copy to the supplier.</div>';
+      '<div class="sub">' + (l.truck ? 'Fill a truck. ' : 'Starts with the order qty for everything at or below its order point that isn’t already on order. 🚚 = getting close: add it now to save freight. ') + 'It’s emailed to you only (' + esc(D.counts.orderTo || 'Count order email not set') + '), ready to copy to the supplier.</div>';
     if (l.truck) h += '<div class="walk-card cnt-truck' + (tot === tk ? ' full' : tot > tk ? ' over' : '') + '"><div class="walk-big">' + tot + ' <span>of ' + tk + ' skids</span></div><div class="walk-bar"><i style="width:' + Math.min(100, Math.round(tot / tk * 100)) + '%"></i></div>' +
       (D.counts.winter ? '<div class="sub">Winter: 1 1/4" and 1 1/2" go out as CS-202.</div>' : '') + '</div>';
     h += '<div class="card" style="margin-top:12px">' + its.map(function (i) {
       var q = cntOrderQty(i, l);
       return '<div class="row hf-crow' + (q ? ' ok' : '') + '"><span class="main"><div class="hf-size">' + esc(i.item) + (l.truck ? ' <span class="cnt-chip">' + i.plant + '</span>' : '') + '</div>' +
-        '<div class="meta">Have ' + cntQty(i) + (cntLow(i) ? ' <span class="pill red">low</span>' : '') + ' · ' + cntOrderFreq(i) + '</div>' +
+        '<div class="meta">Have ' + cntQty(i) + (cntNeed(i) ? ' <span class="pill red">low</span>' : '') + (i.onOrder ? ' ' + cntOnOrder(i) : '') + ' · ' + cntOrderFreq(i) + '</div>' +
         (cntSoon(i) !== null ? '<div class="cnt-tip">🚚 Hits the order point in ' + cntSoonText(cntSoon(i)) + ': add it to save freight' + (!q ? ' <button class="link" data-act="cntAdd" data-id="' + esc(i.id) + '">Add ' + i.orderQty + '</button>' : '') + '</div>' : '') +
         (cntTwoTip(i) ? '<div class="cnt-tip">💡 ' + cntTwoTip(i) + (q && q < i.orderQty * 2 ? ' <button class="link" data-act="cntTwo" data-id="' + esc(i.id) + '">Make it ' + i.orderQty * 2 + '</button>' : '') + '</div>' : '') + '</span>' +
         '<button class="hf-step" data-act="cntOq" data-id="' + esc(i.id) + '" data-d="-1" aria-label="Less">−</button>' +
@@ -2145,7 +2213,8 @@
   function tryCloseSheet() {
     var f = $('form', sheet);
     if (f && f._dirty && !confirm('Close without saving? What you typed will be lost.')) { snapSheetBack(); return; }
-    closeSheet();
+    if (f && f._failed) outboxDropJob(f._rid);
+    closeSheet(); renderJobs();
   }
   function snapSheetBack() {
     sheetPanel.classList.add('snap'); sheetPanel.style.transform = '';
@@ -3283,7 +3352,7 @@
     var a = el.dataset.act, id = el.dataset.id, eq = el.dataset.equip;
     if (el.tagName === 'A' && a) ev.preventDefault();
     switch (a) {
-      case 'cancel': closeSheet(); break;
+      case 'cancel': if (($('form', sheet) || {})._failed) tryCloseSheet(); else closeSheet(); break;
       case 'more': formMore(); break;
       case 'stockSub': stockSub = id; store('monarch_stocksub', id); stockQ = ''; render(); window.scrollTo(0, 0); break;
       case 'stockFilter': stockFilter = stockFilter === id && id !== 'all' ? 'all' : id; render(); break;
@@ -3350,6 +3419,9 @@
       case 'cntCount': go('cntcount', id); break;
       case 'cntOrder': cntOrd = {}; go('cntorder', id); break;
       case 'cntItem': cntItemSheet(id); break;
+      case 'cntCame': cntCame(id); break;
+      case 'heldSend': heldSend(id); break;
+      case 'heldDrop': heldDrop(id, el.dataset.note); break;
       case 'cntSave': cntSaveCount(id); break;
       case 'cntSend': cntSendOrder(id); break;
       case 'cntAdd': (function () { var i = D.counts.items.find(function (x) { return x.id === id; }); if (i) { cntOrd[id] = i.orderQty; render(); } })(); break;

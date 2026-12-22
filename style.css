@@ -630,3 +630,6 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
   .hf-table td.sz { min-width: 0; padding-right: 14px; }
   .hf-table th.q, .hf-table td.q { width: 36px; }
 }
+/* 6.7 entries kept on the phone that didn't get sent */
+.held { border-top: 1px solid var(--line); padding: 12px 0; } .held .meta { overflow-wrap: anywhere; } .held-why { color: var(--red); font-size: 14px; margin: 4px 0 8px; }
+#sheetWrap:not([hidden]) ~ .jobbar { display: none; } /* never on top of an open form's buttons */

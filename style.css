@@ -633,3 +633,25 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 /* 6.7 entries kept on the phone that didn't get sent */
 .held { border-top: 1px solid var(--line); padding: 12px 0; } .held .meta { overflow-wrap: anywhere; } .held-why { color: var(--red); font-size: 14px; margin: 4px 0 8px; }
 #sheetWrap:not([hidden]) ~ .jobbar { display: none; } /* never on top of an open form's buttons */
+
+/* Home (Mark 12/25): needs you first, then a button for every section */
+.hi { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.tabs .ti .hi { margin: 0 auto; }
+.home-hi { font-size: 24px; line-height: 1.15; margin: 2px 0 2px; }
+.home h2 { margin-top: 18px; }
+.hico { flex: none; width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--tan-soft); color: var(--muted); }
+.hico.red { background: var(--red-soft); color: var(--red); } .hico.amber { background: var(--amber-soft); color: #965800; }
+.hrow .meta.red { color: var(--red); font-weight: 600; } .hrow .meta.amber { color: #965800; font-weight: 600; }
+.home-other { border: 1px solid var(--line); border-radius: var(--radius); margin-top: 10px; }
+.row.home-other:first-child { border-top: 1px solid var(--line); }
+.home-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.home-tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.home-tile { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 12px; height: 76px; padding: 0 2px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 650; }
+.home-tile .hi { width: 25px; height: 25px; color: var(--red); }
+.home-tile:active { background: var(--tan-soft); }
+.tile-n { position: absolute; top: 5px; right: 6px; background: var(--red); color: #fff; border-radius: 10px; font-size: 12px; min-width: 20px; height: 20px; line-height: 20px; padding: 0 5px; text-align: center; }
+.home .big-report { margin-top: 16px; }
+.home-bar { display: block; margin: 6px auto 0; font-size: 14px; }
+@media (max-width: 350px) { .home-tiles.four { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .home-hi { font-size: 30px; } .home-tile { height: 92px; font-size: 14px; } .home-tile:hover { background: #FBF8F4; } .home .big-report { max-width: none; } }

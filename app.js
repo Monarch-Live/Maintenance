@@ -18,7 +18,7 @@
 
   var D = null;                 // data from the sheet
   var plant = store('monarch_plant') || '';
-  var tab = APPMODE ? 'stock' : 'todo';
+  var tab = APPMODE ? 'stock' : 'home';
   var stack = [];               // detail pages: {kind:'equip'|'issue', id}
   var search = '';
   var invSearch = '';
@@ -271,7 +271,7 @@
       if (hit) { plant = hit.plant; tab = 'equipment'; stack = [{ kind: 'equip', id: hit.id }]; SCANNED = hit.id; }
       else setTimeout(function () { toast('That hoist sticker isn\u2019t on your plant list.', true); }, 300);
     }
-    if (!setData.runsOnce && d.sections && d.sections.runs === 'own' && !QR) { setData.runsOnce = true; tab = 'runs'; stack = []; } // 5.7: drivers open on their runs
+    if (!setData.runsOnce && d.sections && d.sections.runs === 'own' && !QR) { setData.runsOnce = true; tab = homeOn() ? 'home' : 'runs'; stack = []; } // 5.7: drivers open on their runs (their Home shows them)
     var okTabs = tabsAllowed(); // a tab this person doesn't have: go to the first one they do (Inventory-only people land on Inventory)
     if (okTabs.length && okTabs.indexOf(tab) < 0) { tab = okTabs[0]; stack = []; }
     invBrand();
@@ -367,10 +367,10 @@
       b.classList.toggle('on', b.dataset.tab === tab);
     });
     var moreTabs = allowed.filter(function (t) { return bar.indexOf(t) < 0; });
-    $('#moreBtn').hidden = !moreTabs.length;
+    $('#moreBtn').hidden = !moreTabs.length || homeOn(); // Home has a button for every section, so no More
     $('#moreBtn').classList.toggle('on', moreTabs.indexOf(tab) >= 0);
     $('#badgeMore').textContent = moreTabs.reduce(function (n, t) { return n + (bdg[t] || 0); }, 0) || '';
-    $('#topTitle').textContent = !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' :
+    $('#topTitle').textContent = !stack.length && tab === 'home' ? 'Home' : !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' :
       sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : sec.stock ? 'Inventory' : 'Counts';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
@@ -391,6 +391,7 @@
     else if (top && top.kind === 'cnt') html += cntListPage(top.id);
     else if (top && top.kind === 'cntcount') html += cntCountPage(top.id);
     else if (top && top.kind === 'cntorder') html += cntOrderPage(top.id);
+    else if (tab === 'home') html += homePage();
     else if (tab === 'runs') html += runsPage();
     else if (tab === 'todo') html += todoPage();
     else if (tab === 'equipment') html += equipmentPage();
@@ -406,7 +407,7 @@
 
   function renderPlantToggle() {
     var el = $('#plantToggle');
-    if (tab === 'runs' && !stack.length) { el.hidden = true; return; } // truck runs cover both yards
+    if ((tab === 'runs' || (tab === 'home' && ownRuns() && !(D.sections && D.sections.maint))) && !stack.length) { el.hidden = true; return; } // truck runs cover both yards
     if (tab === 'stock' && !stack.length && D.stock && !D.user.contractor) { // Inventory: every yard, for everyone (like the old app)
       el.hidden = false;
       var ys = myYards(); if (ys.length < 2) { el.hidden = true; return; }
@@ -1339,7 +1340,7 @@
   }
   function equipPage(id) {
     var e = equipById(id);
-    if (!e) { stack.pop(); return tab === 'equipment' ? equipmentPage() : todoPage(); }
+    if (!e) { stack.pop(); return tab === 'home' ? homePage() : tab === 'equipment' ? equipmentPage() : todoPage(); }
     var h = D.user.qrEquip ? '' : '<button class="back" data-act="back">‹ Back</button>';
     var fm = isForm(e);
     h += '<h1 class="detail-h">' + esc(fm ? 'Form ' + e.num : label(e)) + '</h1><div class="sub">' + PLANTS[e.plant] + ' · ' + esc(fm ? e.form : e.type || '') + '</div>';
@@ -2758,7 +2759,7 @@
     return u;
   }
   function usageNote(sec) {
-    if (!D || !D.usage || QRMODE || !sec) return;
+    if (!D || !D.usage || QRMODE || !sec || sec === 'home') return; // Home isn't a section on the usage chart
     var u = usageState(); if (u.sent[sec] || u.todo[sec]) return;
     u.todo[sec] = 1; store('monarch_usage', JSON.stringify(u));
   }
@@ -3167,14 +3168,16 @@
   }, 30000);
 
   // ---- bottom bar: up to 5 buttons. With more sections than that, the last one is "More" (Mark 12/9).
-  var TAB_ORDER = ['runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock', 'counts'];
-  var TAB_NAMES = { runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory', counts: 'Counts' };
+  var TAB_ORDER = ['home', 'runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock', 'counts'];
+  var TAB_NAMES = { home: 'Home', runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory', counts: 'Counts' };
   var BAR_MAX = 5;
   function tabsAllowed() {
     var s = (D && D.sections) || { maint: true };
     if (D && D.user && D.user.contractor) return [];
-    return TAB_ORDER.filter(function (t) { return t === 'runs' ? !!s.runs : t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : t === 'counts' ? !!s.counts : s.maint !== false; });
+    var list = TAB_ORDER.filter(function (t) { return t === 'home' ? false : t === 'runs' ? !!s.runs : t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : t === 'counts' ? !!s.counts : s.maint !== false; });
+    return list.length > 1 ? ['home'].concat(list) : list; // someone with one section (Jayden) goes straight to it
   }
+  function homeOn() { return tabsAllowed()[0] === 'home'; }
   function barPick() { var p = null; try { p = JSON.parse(store('monarch_bar') || 'null'); } catch (e) { p = null; } return Array.isArray(p) ? p : ['todo', 'inventory', 'deliveries', 'stock']; }
   // PC screens (Mark 12/9): a side menu down the left instead of the bottom bar, with room for every tab, so no "More".
   var WIDE = window.matchMedia ? window.matchMedia('(min-width: 1000px)') : { matches: false };
@@ -3183,10 +3186,10 @@
   function barTabs() {
     var all = tabsAllowed();
     if (all.length <= BAR_MAX || (WIDE && WIDE.matches)) return all;
-    var pick = barPick().filter(function (t) { return all.indexOf(t) >= 0; });
-    all.forEach(function (t) { if (pick.length < BAR_MAX - 1 && pick.indexOf(t) < 0) pick.push(t); });
+    var pick = barPick().filter(function (t) { return t !== 'home' && all.indexOf(t) >= 0; });
+    all.forEach(function (t) { if (t !== 'home' && pick.length < BAR_MAX - 1 && pick.indexOf(t) < 0) pick.push(t); });
     pick = pick.slice(0, BAR_MAX - 1);
-    return TAB_ORDER.filter(function (t) { return pick.indexOf(t) >= 0; });
+    return TAB_ORDER.filter(function (t) { return t === 'home' ? all[0] === 'home' : pick.indexOf(t) >= 0; }); // Home + the 4 they picked
   }
   function tabBadges() {
     return { todo: tasksHere().filter(function (t) { return taskState(t).n < 0; }).length + (D.sections && D.sections.maint === false ? 0 : formsToFix().length), problems: openIssuesHere().length,
@@ -3194,13 +3197,13 @@
              stock: D.stock ? stockRequests().length : 0, counts: cntOn() ? cntDueCount() : 0 };
   }
   function formMore() {
-    var all = tabsAllowed(), bar = barTabs(), b = tabBadges(), hidden = all.filter(function (t) { return bar.indexOf(t) < 0; });
-    var h = '<h3>More</h3><div class="card" style="margin-top:8px">' + hidden.map(function (t) {
+    var all = tabsAllowed().filter(function (t) { return t !== 'home'; }), bar = barTabs(), b = tabBadges(), hidden = homeOn() ? [] : all.filter(function (t) { return bar.indexOf(t) < 0; });
+    var h = '<h3>' + (homeOn() ? 'Change the bottom bar' : 'More') + '</h3><div class="card" style="margin-top:8px">' + hidden.map(function (t) {
       return '<button type="button" class="row" data-tab="' + t + '"><span class="main"><div class="title">' + TAB_NAMES[t] + '</div></span>' +
         (b[t] ? '<span class="pill red">' + b[t] + '</span>' : '') + '<span class="chev">›</span></button>';
     }).join('') +
-      (D.user.owner && D.usage && !D.user.noStats ? '<button type="button" class="row" data-act="openUsage"><span class="main"><div class="title">Who’s using the app</div></span><span class="chev">›</span></button>' : '') + '</div>' +
-      '<div class="field"><label>Your bottom bar <span class="hint">(pick ' + (BAR_MAX - 1) + '; the rest stay here under More)</span></label><div class="card bar-pick">' +
+      (!homeOn() && D.user.owner && D.usage && !D.user.noStats ? '<button type="button" class="row" data-act="openUsage"><span class="main"><div class="title">Who’s using the app</div></span><span class="chev">›</span></button>' : '') + '</div>' +
+      '<div class="field"><label>Your bottom bar <span class="hint">(pick ' + (BAR_MAX - 1) + '; ' + (homeOn() ? 'Home is always there and has the rest' : 'the rest stay here under More') + ')</span></label><div class="card bar-pick">' +
       all.map(function (t) {
         return '<label class="row"><input type="checkbox" data-bar="' + t + '"' + (bar.indexOf(t) >= 0 ? ' checked' : '') + '><span class="main">' + TAB_NAMES[t] + '</span></label>';
       }).join('') + '</div><div class="hint" style="margin-top:6px">Saved on this phone.</div></div>';
@@ -3235,19 +3238,121 @@
     }
   }
 
+  // ------------------------------------------------------------ Home (Mark 12/25, idea B): what needs YOU first, then a button for every section
+  // "Needs you" stays short on purpose: only things this person has to act on, for the plant they're looking at.
+  var OWNER_LATE = 7, OTHER_OWNER_LATE = 14; // same days as the overdue emails: Mark at 7, the other owners at 14
+  var HOME_ICONS = {
+    home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', todo: '<path d="M4 12.5l5 5L20 6.5"/>',
+    equipment: '<circle cx="12" cy="12" r="3.4"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M15.9 15.9l2.8 2.8M5.3 18.7l2.8-2.8M15.9 8.1l2.8-2.8"/>',
+    problems: '<path d="M12 3.5L22 20.5H2zM12 10v5M12 17.6v.4"/>',
+    inventory: '<path d="M14.5 6.5a4.5 4.5 0 0 0-6 5.6L3 17.6 6.4 21l5.5-5.5a4.5 4.5 0 0 0 5.6-6l-2.9 2.9-2.9-.5-.5-2.9z"/>',
+    deliveries: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/>',
+    stock: '<path d="M3 13h8v8H3zM13 13h8v8h-8zM8 3h8v8H8z"/>', counts: '<path d="M5 4h14v17H5zM9 2.5h6v3H9zM8.5 11h7M8.5 15h7"/>',
+    runs: '<path d="M2 6h12v11H2zM14 10h4.5l3.5 3.5V17h-8z"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>',
+    cart: '<path d="M2.5 4H5l2.5 11h10.5l2.5-8H6"/><circle cx="9" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/>'
+  };
+  function homeIcon(k) { return '<svg class="hi" viewBox="0 0 24 24" aria-hidden="true">' + HOME_ICONS[k] + '</svg>'; }
+  function isMark() { return !!(D.user.owner && /^mark\b/i.test(D.user.name || '')); } // order requests and count orders go to him
+  function sinceText(ymd) { var n = isYmd(ymd) ? days(ymd, D.today) : 0; return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; }
+  function homeNeeds() {
+    var out = [], s = D.sections || {}, add = function (icon, cls, act, id, title, meta) { out.push({ icon: icon, cls: cls, act: act, id: id, title: title, meta: meta }); };
+    if (s.maint !== false) {
+      var late = D.user.owner ? (isMark() ? OWNER_LATE : OTHER_OWNER_LATE) : 0, driver = /^truck driver$/i.test(D.user.role || '');
+      tasksHere().filter(function (t) {
+        var n = taskState(t).n, rd = t.scan && roundOf(t.id);
+        if (rd && rd.mode === 'reliance' && !D.user.owner) return false; // Reliance does those, not the crew
+        if (isMine(t)) return n <= 2;                       // yours by name: from 2 days before
+        if (D.user.owner) return n <= -late;
+        return !t.assigned && !driver && n <= 0;            // anyone's: due today or overdue
+      }).sort(function (a, b) { return taskState(a).n - taskState(b).n; }).forEach(function (t) {
+        var st = taskState(t), rd = t.scan && roundOf(t.id);
+        add('todo', st.n < 0 ? 'red' : 'amber', rd ? 'rounds' : 'task', t.id, rd ? roundLabel(t.task) : t.task, st.text + (rd ? ' · ' + roundCount(rd) + ' of ' + rd.scope.length + ' done' : ''));
+      });
+      formsToFix().forEach(function (e) { add('equipment', 'red', 'openEquip', e.id, 'Fix form ' + label(e), formOut(e) ? 'Out of service' : 'Problem reported'); });
+      if (isMark()) ordersHere().filter(function (o) { return o.status === 'Requested'; }).forEach(function (o) {
+        add('cart', 'amber', 'order', o.id, 'Order ' + o.item, (sameName(o.reqBy, D.user.name) ? 'You asked ' : (o.reqBy || 'Someone') + ' asked ') + sinceText(o.requested) + (o.qty ? ' · qty ' + o.qty : ''));
+      });
+    }
+    if (s.del) {
+      delsHere().filter(function (x) { return x.status === 'Here' && !x.unclaimed && sameName(x.by, D.user.name) && !sameName(x.recBy, D.user.name) && Date.now() - x.arrived < 2 * 864e5; }).sort(byArrived)
+        .forEach(function (x) { add('deliveries', '', 'delOpen', x.id, x.item + ' came in', whereText(x) + ' · ' + timeText(x.arrived)); });
+      if (s.add !== false) unclaimedHere().filter(function (x) { return !sameName(x.recBy, D.user.name); }).sort(byArrived).forEach(function (x) { add('deliveries', 'amber', 'delOpen', x.id, 'Is this yours? ' + x.item, 'Unclaimed · ' + whereText(x)); });
+    }
+    if (cntOn()) cntListsHere().forEach(function (l) {
+      if (D.user.owner) { // owners don't count; Mark orders
+        var low = isMark() && D.counts.canOrder ? cntItems(l.name, plant).filter(cntNeed) : [];
+        if (low.length) add('counts', 'amber', 'cntOpen', l.name, 'Order ' + l.title.toLowerCase(), low.slice(0, 2).map(function (i) { return i.item; }).join(', ') + (low.length > 2 ? ' + ' + (low.length - 2) + ' more' : '') + (low.length === 1 ? ' is' : ' are') + ' low');
+        return;
+      }
+      var due = cntDue(l, plant), n = due ? days(D.today, due) : 99;
+      if (n <= 0) add('counts', 'amber', 'cntOpen', l.name, 'Count ' + l.title.toLowerCase(), n === 0 ? 'Due today' : (-n) + (n === -1 ? ' day' : ' days') + ' overdue');
+    });
+    if (s.stock && D.stock && !D.user.owner && !ownRuns()) stockRequests().filter(function (i) { return i.yard === plant && !sameName(i.request.by, D.user.name); }).forEach(function (i) {
+      add('stock', 'amber', 'stockItem', i.id, 'Count wanted: ' + i.name, i.section + (i.request.by ? ' · ' + i.request.by + ' asked' : ''));
+    });
+    return out;
+  }
+  function homeRow(x) {
+    return '<button class="row hrow" data-act="' + x.act + '" data-id="' + esc(x.id) + '"><span class="hico ' + x.cls + '">' + homeIcon(x.icon) + '</span><span class="main"><div class="title">' + esc(x.title) + '</div>' +
+      '<div class="meta ' + x.cls + '">' + esc(x.meta) + '</div></span><span class="chev">›</span></button>';
+  }
+  var HOME_MAX = 5, homeAll = false;
+  function homePage() {
+    var hr = new Date().getHours(), first = String(D.user.name || '').split(' ')[0], s = D.sections || {}, d = new Date();
+    var h = '<div class="home"><h1 class="home-hi">' + (hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + esc(first) : '') + '</h1>' +
+      '<div class="sub">' + d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + (D.user.plants.length === 1 && !ownRuns() ? ' · ' + PLANTS[plant] : '') + '</div>';
+    h += '<div class="todo-cols"><div class="todo-col">';
+    if (ownRuns()) h += homeRuns();
+    var need = homeNeeds(), show = homeAll ? need : need.slice(0, HOME_MAX);
+    if (need.length) h += '<h2>Needs you <span class="count">' + need.length + '</span></h2><div class="card">' + show.map(homeRow).join('') + '</div>' +
+      (need.length > HOME_MAX ? '<button class="link" data-act="homeAll">' + (homeAll ? 'Show fewer' : 'Show all ' + need.length + ' ›') + '</button>' : '');
+    else if (!ownRuns()) h += '<h2>Needs you</h2><div class="allgood" style="margin-top:0">✓ You’re all caught up' + (D.user.plants.length > 1 ? ' at ' + PLANTS[plant] : '') + '</div>';
+    // both plants: say so when the other one has something, so nothing hides behind the switch
+    if (D.user.plants.length > 1 && (s.maint !== false || s.del)) {
+      var here = plant;
+      D.user.plants.forEach(function (p) {
+        if (p === here) return;
+        plant = p; var n = homeNeeds().length; plant = here;
+        if (n) h += '<button class="row home-other" data-plant="' + p + '"><span class="main"><b>' + PLANTS[p] + '</b> has ' + n + ' more for you</span><span class="chev">›</span></button>';
+      });
+    }
+    h += '</div><div class="todo-col"><h2>Go to</h2>';
+    var b = tabBadges(), tiles = tabsAllowed().filter(function (t) { return t !== 'home'; });
+    h += '<div class="home-tiles' + (tiles.length === 4 || tiles.length > 6 ? ' four' : '') + '">' + tiles.map(function (t) {
+      return '<button class="home-tile" data-tab-go="' + t + '">' + homeIcon(t) + '<span>' + TAB_NAMES[t] + '</span>' + (b[t] ? '<b class="tile-n">' + b[t] + '</b>' : '') + '</button>';
+    }).join('') + '</div>';
+    if (s.maint !== false) h += '<button class="btn btn-outline big-report" data-act="report">⚠ Report a problem</button>';
+    else if (countHere() || D.yardDamage) h += '<button class="btn btn-outline big-report" data-act="yardProblem">⚠ Report a problem</button>';
+    if (tiles.length + 1 > BAR_MAX && !isWide()) h += '<button class="link home-bar" data-act="more">Change the bottom bar</button>';
+    return h + '</div></div></div>';
+  }
+  // Truck drivers: today's runs right on Home, tomorrow one tap away
+  function homeRuns() {
+    if (!RUNS && !runsBusy && !runsErr) setTimeout(function () { loadRuns(false); }, 0);
+    else if (RUNS && !runsBusy && Date.now() - runsAt > 10 * 60000) setTimeout(function () { loadRuns(false); }, 0);
+    if (!RUNS) return '<h2 class="runs-day">Today</h2><div class="rcard rnone">' + (runsErr ? esc(runsErr) + ' <button class="link" data-act="runsRefresh">Try again</button>' : 'Reading the truck schedule…') + '</div>';
+    return RUNS.days.map(function (d) {
+      var me = d.drivers[0], runs = me ? me.runs : [], n = runs.filter(function (r) { return !r.off && r.stops.length; }).length;
+      if (d.key !== 'today') return '<button class="row home-other" data-tab-go="runs"><span class="main"><b>' + runsDayTitle(d) + ':</b> ' + (!d.found ? 'not on the schedule yet' : me && me.off ? 'off' : n ? n + (n === 1 ? ' run' : ' runs') : 'no runs for you') +
+        (n ? '<div class="meta">Can change until the tickets are in your bin</div>' : '') + '</span><span class="chev">›</span></button>';
+      return '<h2 class="runs-day">Today' + (n ? ' <span>' + n + (n === 1 ? ' run' : ' runs') + '</span>' : '') + '</h2>' +
+        (!d.found ? '<div class="rcard rnone">No truck schedule for today</div>' : !runs.length ? '<div class="rcard rnone">No runs for you on the schedule</div>' : me.off ? '<div class="rcard rnone">Off</div>' : runs.map(function (r) { return runCard(me, r); }).join(''));
+    }).join('');
+  }
+
   // ------------------------------------------------------------ truck runs (5.7, Mark 12/12-12/14)
   // Read live from the office truck schedule. Drivers: their own runs, today and the next day. Owners: every driver.
   var RUNS = null, runsBusy = false, runsErr = '', runsAt = 0, runsDay = 'today';
   function loadRuns(force) {
     if (runsBusy) return;
-    runsBusy = true; runsErr = ''; if (force) RUNS = null; if (tab === 'runs') render();
+    runsBusy = true; runsErr = ''; if (force) RUNS = null; if (runsShown()) render();
     api('truckRuns', force ? { force: 1 } : {}).then(function (res) {
-      RUNS = res; runsAt = Date.now(); runsBusy = false; if (tab === 'runs') render();
+      RUNS = res; runsAt = Date.now(); runsBusy = false; if (runsShown()) render();
       if (res && res.all) api('truckMiles', {}).then(function (m) { // 5.9: estimated miles fill in a moment later
-        if (RUNS === res && m && m.miles) { RUNS.miles = m.miles; if (tab === 'runs') render(); }
+        if (RUNS === res && m && m.miles) { RUNS.miles = m.miles; if (runsShown()) render(); }
       }).catch(function () {});
     }).catch(function (e) {
-      runsBusy = false; runsErr = friendlyErr(e); if (tab === 'runs') render();
+      runsBusy = false; runsErr = friendlyErr(e); if (runsShown()) render();
     });
   }
   function mmdd(ymd) { var p = String(ymd).split('-'); return p.length === 3 ? +p[1] + '-' + +p[2] : ymd; }
@@ -3282,6 +3387,8 @@
     return '<div class="sub runs-foot">From the office truck schedule' + (RUNS && RUNS.updated ? ' · updated ' + esc(RUNS.updated) : '') +
       ' · <button class="link" data-act="runsRefresh">Refresh</button></div>';
   }
+  function ownRuns() { return !!(D && D.sections && D.sections.runs === 'own'); }
+  function runsShown() { return tab === 'runs' || (tab === 'home' && !stack.length && ownRuns()); }
   function runsPage() {
     if (!RUNS && !runsBusy && !runsErr) setTimeout(function () { loadRuns(false); }, 0);
     else if (RUNS && !runsBusy && Date.now() - runsAt > 10 * 60000) setTimeout(function () { loadRuns(false); }, 0);
@@ -3354,6 +3461,7 @@
     switch (a) {
       case 'cancel': if (($('form', sheet) || {})._failed) tryCloseSheet(); else closeSheet(); break;
       case 'more': formMore(); break;
+      case 'homeAll': homeAll = !homeAll; render(); break;
       case 'stockSub': stockSub = id; store('monarch_stocksub', id); stockQ = ''; render(); window.scrollTo(0, 0); break;
       case 'stockFilter': stockFilter = stockFilter === id && id !== 'all' ? 'all' : id; render(); break;
       case 'walkFilter': walkFilter = id; render(); break;

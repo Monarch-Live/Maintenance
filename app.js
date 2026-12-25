@@ -1487,9 +1487,10 @@
   // the app this person can use (a 1-minute quick look first, the whole how-to last). A "Help videos are here" hint shows
   // on the first few opens (Settings "Help hint opens") and stops once they open the list.
   var HELP = [
-    { k: 'overview', t: 'Quick look at Monarch Live', d: 'What the app does, in about a minute', len: '1:11', on: function () { return true; } },
+    { k: 'overview', t: 'Quick look at Monarch Live', d: 'What the app does, in about a minute', len: '1:17', on: function () { return true; } },
     { k: 'phone', t: 'Put it on your phone', d: 'Your link, then Add to Home Screen', len: '0:14', on: function () { return true; } },
-    { k: 'pc', t: 'Install it on a PC', d: 'Chrome or Edge, so it opens like a program', len: '0:30', on: function () { return true; } },
+    { k: 'pc', t: 'Install it on a PC', d: 'Chrome or Edge, so it opens like a program', len: '0:29', on: function () { return true; } },
+    { k: 'home', t: 'Your Home screen', d: 'What needs you, and a button for everything', len: '0:16', on: function () { return homeOn(); } },
     { k: 'todo', t: 'Your To-do list', d: 'What\u2019s due, checking things off, notes', len: '0:37', on: function (s) { return s.maint; } },
     { k: 'hoists', t: 'Hoist inspections', d: 'Scan each hoist, the hoist map', len: '0:35', on: function (s) { return s.maint; } },
     { k: 'problems', t: 'Report a problem, then close it out', d: 'One line and a photo; record the fix', len: '0:32', on: function (s) { return s.maint; } },
@@ -1501,8 +1502,8 @@
     { k: 'stock', t: 'Yard stock', d: 'Fix a count, count wanted, damaged piece', len: '0:54', on: function (s) { return s.stock; } },
     { k: 'holeformers', t: 'Hole formers', d: 'See the count, Request more', len: '0:14', on: function (s) { return !s.maint && s.hf; } },
     { k: 'truck-runs', t: 'Truck runs', d: 'Today and tomorrow for every driver', len: '0:39', on: function (s) { return s.owner; }, wide: true },
-    { k: 'full', t: 'The whole how-to', d: 'Everything above in one video', len: '5:45', on: function (s) { return s.owner || (s.maint && s.video !== 'short'); } },
-    { k: 'quick-start', t: 'The whole quick start', d: 'For drivers and the office', len: '3:09', on: function (s) { return s.owner || !s.maint || s.video === 'short'; } }
+    { k: 'full', t: 'The whole how-to', d: 'Everything above in one video', len: '5:52', on: function (s) { return s.owner || (s.maint && s.video !== 'short'); } },
+    { k: 'quick-start', t: 'The whole quick start', d: 'For drivers and the office', len: '3:21', on: function (s) { return s.owner || !s.maint || s.video === 'short'; } }
   ];
   function helpList() {
     var sec = D.sections || {}, u = D.user || {};

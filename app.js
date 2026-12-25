@@ -377,8 +377,10 @@
     $('#usageBtn').hidden = !(D.user.owner && D.usage && !D.user.noStats) || QRMODE;
     $('#howtoBtn').hidden = !D.v53 || !!D.user.contractor || QRMODE;
     usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', hf: 'forms', hfcount: 'forms', usage: 'usage', cnt: 'counts', cntcount: 'counts', cntorder: 'counts' }[top.kind] : tab);
-    $('#tabs').hidden = !!D.user.contractor || shown < 2;
-    document.body.classList.toggle('no-tabs', !!D.user.contractor || shown < 2);
+    // Mark 12/25: no bottom bar on a phone's Home, its buttons already go everywhere (the PC side menu stays)
+    var noTabs = !!D.user.contractor || shown < 2 || (tab === 'home' && !top && !isWide());
+    $('#tabs').hidden = noTabs;
+    document.body.classList.toggle('no-tabs', noTabs);
     document.body.classList.toggle('contractor', !!D.user.contractor);
     if (D.user.contractor && !top) html += D.user.qrEquip ? equipPage(D.user.qrEquip) : hoistsPage();
     else if (top && top.kind === 'equip') html += equipPage(top.id);

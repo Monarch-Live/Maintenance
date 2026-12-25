@@ -654,4 +654,4 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .home .big-report { margin-top: 16px; }
 .home-bar { display: block; margin: 6px auto 0; font-size: 14px; }
 @media (max-width: 350px) { .home-tiles.four { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 1000px) { .home-hi { font-size: 30px; } .home-tile { height: 92px; font-size: 14px; } .home-tile:hover { background: #FBF8F4; } .home .big-report { max-width: none; } }
+@media (min-width: 1000px) { .home-hi { font-size: 30px; } .home .todo-cols { margin-top: 6px; } .home-one { max-width: 640px; } .home .big-report { max-width: 340px; margin-top: 24px; } }

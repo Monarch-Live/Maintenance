@@ -3293,7 +3293,7 @@
     return out;
   }
   function homeRow(x) {
-    return '<button class="row hrow" data-act="' + x.act + '" data-id="' + esc(x.id) + '"><span class="hico ' + x.cls + '">' + homeIcon(x.icon) + '</span><span class="main"><div class="title">' + esc(x.title) + '</div>' +
+    return '<button class="row hrow"' + (x.plant ? ' data-at="' + x.plant + '"' : '') + ' data-act="' + x.act + '" data-id="' + esc(x.id) + '"><span class="hico ' + x.cls + '">' + homeIcon(x.icon) + '</span><span class="main"><div class="title">' + esc(x.title) + '</div>' +
       '<div class="meta ' + x.cls + '">' + esc(x.meta) + '</div></span><span class="chev">›</span></button>';
   }
   var HOME_MAX = 5, homeAll = false;
@@ -3301,7 +3301,9 @@
     var hr = new Date().getHours(), first = String(D.user.name || '').split(' ')[0], s = D.sections || {}, d = new Date();
     var h = '<div class="home"><h1 class="home-hi">' + (hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + esc(first) : '') + '</h1>' +
       '<div class="sub">' + d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + (D.user.plants.length === 1 && !ownRuns() ? ' · ' + PLANTS[plant] : '') + '</div>';
-    h += '<div class="todo-cols"><div class="todo-col">';
+    var report = s.maint !== false ? 'report' : countHere() || D.yardDamage ? 'yardProblem' : '';
+    if (report) report = '<button class="btn btn-outline big-report" data-act="' + report + '">⚠ Report a problem</button>';
+    if (isWide()) return h + homeWide() + report + '</div>';
     if (ownRuns()) h += homeRuns();
     var need = homeNeeds(), show = homeAll ? need : need.slice(0, HOME_MAX);
     if (need.length) h += '<h2>Needs you <span class="count">' + need.length + '</span></h2><div class="card">' + show.map(homeRow).join('') + '</div>' +
@@ -3316,15 +3318,27 @@
         if (n) h += '<button class="row home-other" data-plant="' + p + '"><span class="main"><b>' + PLANTS[p] + '</b> has ' + n + ' more for you</span><span class="chev">›</span></button>';
       });
     }
-    h += '</div><div class="todo-col"><h2>Go to</h2>';
+    h += '<h2>Go to</h2>';
     var b = tabBadges(), tiles = tabsAllowed().filter(function (t) { return t !== 'home'; });
     h += '<div class="home-tiles' + (tiles.length === 4 || tiles.length > 6 ? ' four' : '') + '">' + tiles.map(function (t) {
       return '<button class="home-tile" data-tab-go="' + t + '">' + homeIcon(t) + '<span>' + TAB_NAMES[t] + '</span>' + (b[t] ? '<b class="tile-n">' + b[t] + '</b>' : '') + '</button>';
     }).join('') + '</div>';
-    if (s.maint !== false) h += '<button class="btn btn-outline big-report" data-act="report">⚠ Report a problem</button>';
-    else if (countHere() || D.yardDamage) h += '<button class="btn btn-outline big-report" data-act="yardProblem">⚠ Report a problem</button>';
-    if (tiles.length + 1 > BAR_MAX && !isWide()) h += '<button class="link home-bar" data-act="more">Change the bottom bar</button>';
-    return h + '</div></div></div>';
+    h += report;
+    if (tiles.length + 1 > BAR_MAX) h += '<button class="link home-bar" data-act="more">Change the bottom bar</button>';
+    return h + '</div>';
+  }
+  // PC (Mark 12/25): the left menu already lists every section, so no buttons here; people with both plants see them side by side
+  function homeWide() {
+    var here = plant, two = D.user.plants.length > 1, runs = ownRuns();
+    var cols = D.user.plants.map(function (p) {
+      plant = p; var need = homeNeeds(); plant = here;
+      need.forEach(function (x) { x.plant = p; });
+      if (runs && !need.length) return ''; // drivers: their runs are the page, a plant only shows when it needs them
+      return '<div class="todo-col"><h2>' + (two ? PLANTS[p] : 'Needs you') + (need.length ? ' <span class="count">' + need.length + '</span>' : '') + '</h2>' +
+        (need.length ? '<div class="card">' + need.map(homeRow).join('') + '</div>' : '<div class="allgood" style="margin-top:0">✓ You’re all caught up</div>') + '</div>';
+    }).join('');
+    if (runs) return cols ? '<div class="todo-cols"><div class="todo-col">' + homeRuns() + '</div><div class="todo-col">' + cols + '</div></div>' : '<div class="home-one">' + homeRuns() + '</div>';
+    return two ? '<div class="todo-cols">' + cols + '</div>' : '<div class="home-one">' + cols + '</div>';
   }
   // Truck drivers: today's runs right on Home, tomorrow one tap away
   function homeRuns() {
@@ -3456,6 +3470,7 @@
     }
     if (el.dataset.yard) { yard = el.dataset.yard; store('monarch_yard', yard); review = null; render(); return; }
     if (el.dataset.plant) { plant = el.dataset.plant; store('monarch_plant', plant); stack = []; render(); return; }
+    if (el.dataset.at && el.dataset.at !== plant) { plant = el.dataset.at; store('monarch_plant', plant); render(); } // a Home row for the other plant
     var a = el.dataset.act, id = el.dataset.id, eq = el.dataset.equip;
     if (el.tagName === 'A' && a) ev.preventDefault();
     switch (a) {

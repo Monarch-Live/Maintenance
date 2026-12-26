@@ -639,6 +639,8 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 /* Home (Mark 12/25): needs you first, then a button for every section */
 .hi { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; display: block; }
 .tabs .ti .hi { margin: 0 auto; }
+.hi-truck { width: 38px; fill: currentColor; stroke: none; }
+@media (min-width: 1000px) { .tabs .ti .hi-truck { width: 32px; margin: 0 -4px; } } /* centered in the 24px menu slot */
 .home-hi { font-size: 24px; line-height: 1.15; margin: 2px 0 2px; }
 .home h2 { margin-top: 18px; }
 .hico { flex: none; width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--tan-soft); color: var(--muted); }
@@ -651,6 +653,7 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .home-tile { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 12px; height: 76px; padding: 0 2px; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 650; }
 .home-tile .hi { width: 25px; height: 25px; color: var(--red); }
+.home-tile .hi-truck { width: 43px; }
 .home-tile:active { background: var(--tan-soft); }
 .tile-n { position: absolute; top: 5px; right: 6px; background: var(--red); color: #fff; border-radius: 10px; font-size: 12px; min-width: 20px; height: 20px; line-height: 20px; padding: 0 5px; text-align: center; }
 .home .big-report { margin-top: 16px; }

@@ -3246,15 +3246,16 @@
   var OWNER_LATE = 7, OTHER_OWNER_LATE = 14; // same days as the overdue emails: Mark at 7, the other owners at 14
   var HOME_ICONS = {
     home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', todo: '<path d="M4 12.5l5 5L20 6.5"/>',
-    equipment: '<circle cx="12" cy="12" r="3.4"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M15.9 15.9l2.8 2.8M5.3 18.7l2.8-2.8M15.9 8.1l2.8-2.8"/>',
+    equipment: '<path d="M10.3 4.9V2.1h3.4v2.8l2.1.9 2-2 2.4 2.4-2 2 .9 2.1h2.8v3.4h-2.8l-.9 2.1 2 2-2.4 2.4-2-2-2.1.9v2.8h-3.4v-2.8l-2.1-.9-2 2-2.4-2.4 2-2-.9-2.1H2.1v-3.4h2.8l.9-2.1-2-2 2.4-2.4 2 2z"/><circle cx="12" cy="12" r="3"/>',
     problems: '<path d="M12 3.5L22 20.5H2zM12 10v5M12 17.6v.4"/>',
     inventory: '<path d="M14.5 6.5a4.5 4.5 0 0 0-6 5.6L3 17.6 6.4 21l5.5-5.5a4.5 4.5 0 0 0 5.6-6l-2.9 2.9-2.9-.5-.5-2.9z"/>',
     deliveries: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/>',
     stock: '<path d="M3 13h8v8H3zM13 13h8v8h-8zM8 3h8v8H8z"/>', counts: '<path d="M5 4h14v17H5zM9 2.5h6v3H9zM8.5 11h7M8.5 15h7"/>',
-    runs: '<path d="M2 6h12v11H2zM14 10h4.5l3.5 3.5V17h-8z"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>',
+    // our straight truck: flatbed, crane folded over the back (Mark 12/26). Wider than the others, so it gets its own box
+    runs: '<path d="M1.5 15.5H22M22 19.3V7h4.5l2.5 5 4.5 1.5v5.8h-2.9M26.4 19.3H14.1M4 15.5V8L2.5 3.5 16 2v4M10.5 15.5V10H18v5.5"/><circle cx="6" cy="19.3" r="2.1"/><circle cx="12" cy="19.3" r="2.1"/><circle cx="28.5" cy="19.3" r="2.1"/>',
     cart: '<path d="M2.5 4H5l2.5 11h10.5l2.5-8H6"/><circle cx="9" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/>'
   };
-  function homeIcon(k) { return '<svg class="hi" viewBox="0 0 24 24" aria-hidden="true">' + HOME_ICONS[k] + '</svg>'; }
+  function homeIcon(k) { return '<svg class="hi' + (k === 'runs' ? ' hi-truck" viewBox="0 0 35 24' : '" viewBox="0 0 24 24') + '" aria-hidden="true">' + HOME_ICONS[k] + '</svg>'; }
   function isMark() { return !!(D.user.owner && /^mark\b/i.test(D.user.name || '')); } // order requests and count orders go to him
   function sinceText(ymd) { var n = isYmd(ymd) ? days(ymd, D.today) : 0; return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; }
   function homeNeeds() {

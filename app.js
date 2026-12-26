@@ -3249,13 +3249,14 @@
     equipment: '<path d="M10.3 4.9V2.1h3.4v2.8l2.1.9 2-2 2.4 2.4-2 2 .9 2.1h2.8v3.4h-2.8l-.9 2.1 2 2-2.4 2.4-2-2-2.1.9v2.8h-3.4v-2.8l-2.1-.9-2 2-2.4-2.4 2-2-.9-2.1H2.1v-3.4h2.8l.9-2.1-2-2 2.4-2.4 2 2z"/><circle cx="12" cy="12" r="3"/>',
     problems: '<path d="M12 3.5L22 20.5H2zM12 10v5M12 17.6v.4"/>',
     inventory: '<path d="M14.5 6.5a4.5 4.5 0 0 0-6 5.6L3 17.6 6.4 21l5.5-5.5a4.5 4.5 0 0 0 5.6-6l-2.9 2.9-2.9-.5-.5-2.9z"/>',
-    deliveries: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/>',
+    // a forklift bringing in a skid (Mark picked it 12/26), drawn solid like the truck
+    deliveries: '<path fill-rule="evenodd" d="M2 19V11.6q0-1.2 1.2-1.2H7V3.4Q7 2 8.4 2h6.4q1 0 1.3 1l3.3 9.4q.4 1 .4 2V19zM9 4v6.4q0 1 1 1h6.6L14 4z"/><path d="M21.4 1h2v20.4h-2zM23.4 19.8H38v1.6H23.4zM25.4 5.4h11.4v9.4H25.4zM24.6 15.8h13v1.3h-13zM25.4 17.1h2v2h-2zM30.1 17.1h2v2h-2zM34.8 17.1h2v2h-2z"/><circle cx="6.4" cy="20.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="20.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/>',
     stock: '<path d="M3 13h8v8H3zM13 13h8v8h-8zM8 3h8v8H8z"/>', counts: '<path d="M5 4h14v17H5zM9 2.5h6v3H9zM8.5 11h7M8.5 15h7"/>',
     // our straight truck with the boom resting over the cab (Mark picked it 12/26). Solid and wider than the others, see .hi-truck
     runs: '<path d="M1 16.2h30.2v2.4H1z"/><path fill-rule="evenodd" d="M32.2 18.6V10.2q0-1 1-1h3q.8 0 1.1.7l1.6 3.6 3 .8q1.3.4 1.3 1.7v2.6zM34 10.9v3h3l-1.2-3z"/><path d="M3.6 15.4L4.4 6.2 2.2 5V2.2h4.2L33.6 5.6q1 .2 1 1v1.8h-2.2V7.6L8.6 6.2l1 9.2z"/><path d="M12 9.6h8.2v5.8H12zM21.2 9.6h8.2v5.8h-8.2z"/><circle cx="7.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="13" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="37.6" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/>',
     cart: '<path d="M2.5 4H5l2.5 11h10.5l2.5-8H6"/><circle cx="9" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/>'
   };
-  function homeIcon(k) { return '<svg class="hi' + (k === 'runs' ? ' hi-truck" viewBox="0 0 44 25.2' : '" viewBox="0 0 24 24') + '" aria-hidden="true">' + HOME_ICONS[k] + '</svg>'; }
+  function homeIcon(k) { return '<svg class="hi' + (k === 'runs' ? ' hi-truck" viewBox="0 0 44 25.2' : k === 'deliveries' ? ' hi-truck hi-fork" viewBox="0 0 40 24' : '" viewBox="0 0 24 24') + '" aria-hidden="true">' + HOME_ICONS[k] + '</svg>'; }
   function isMark() { return !!(D.user.owner && /^mark\b/i.test(D.user.name || '')); } // order requests and count orders go to him
   function sinceText(ymd) { var n = isYmd(ymd) ? days(ymd, D.today) : 0; return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; }
   function homeNeeds() {

@@ -3251,13 +3251,14 @@
     inventory: '<g transform="rotate(-45 14 11)"><path d="M1.5 6.2q0-1.2 1.2-1.2H7v12H2.7q-1.2 0-1.2-1.2zM8.2 7.6h3.4v6.8H8.2zM12.7 7.6h2v6.8h-2zM15.8 7.6h2v6.8h-2zM18.9 7.6h2v6.8h-2zM22 7.6h1.6l2 1.6v3.6l-2 1.6H22z"/></g><path fill-rule="evenodd" d="M35.0 16.6L32.0 21.8L26.0 21.8L23.0 16.6L26.0 11.4L32.0 11.4zM26.3 16.6a2.7 2.7 0 1 0 5.4 0a2.7 2.7 0 1 0 -5.4 0z"/>', // bolt and nut (Mark 12/26)
     // a forklift bringing in a skid (Mark picked it 12/26), drawn solid like the truck
     deliveries: '<path fill-rule="evenodd" d="M2 19V11.6q0-1.2 1.2-1.2H7V3.4Q7 2 8.4 2h6.4q1 0 1.3 1l3.3 9.4q.4 1 .4 2V19zM9 4v6.4q0 1 1 1h6.6L14 4z"/><path d="M21.4 1h2v20.4h-2zM23.4 19.8H38v1.6H23.4zM25.4 5.4h11.4v9.4H25.4zM24.6 15.8h13v1.3h-13zM25.4 17.1h2v2h-2zM30.1 17.1h2v2h-2zM34.8 17.1h2v2h-2z"/><circle cx="6.4" cy="20.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="20.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/>',
-    stock: '<path d="M3 13h8v8H3zM13 13h8v8h-8zM8 3h8v8H8z"/>', counts: '<path d="M5 4h14v17H5zM9 2.5h6v3H9zM8.5 11h7M8.5 15h7"/>',
+    stock: '<path fill-rule="evenodd" d="M12.4 17.6h17.4v-3.2h4v8.6h-21.4zM20.40 20.50a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0zM26.40 20.50a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0z"/><path fill-rule="evenodd" d="M7.5 11.4h17.4v-3.2h4v8.6h-21.4zM15.50 14.30a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0zM21.50 14.30a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0z"/><path fill-rule="evenodd" d="M2.6 5.2h17.4v-3.2h4v8.6h-21.4zM10.60 8.10a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0zM16.60 8.10a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0z"/>', // stacked curb inlet tops (Mark 12/26)
+    counts: '<path d="M5 4h14v17H5zM9 2.5h6v3H9zM8.5 11h7M8.5 15h7"/>',
     // our straight truck with the boom resting over the cab (Mark picked it 12/26). Solid and wider than the others, see .hi-truck
     runs: '<path d="M1 16.2h30.2v2.4H1z"/><path fill-rule="evenodd" d="M32.2 18.6V10.2q0-1 1-1h3q.8 0 1.1.7l1.6 3.6 3 .8q1.3.4 1.3 1.7v2.6zM34 10.9v3h3l-1.2-3z"/><path d="M3.6 15.4L4.4 6.2 2.2 5V2.2h4.2L33.6 5.6q1 .2 1 1v1.8h-2.2V7.6L8.6 6.2l1 9.2z"/><path d="M12 9.6h8.2v5.8H12zM21.2 9.6h8.2v5.8h-8.2z"/><circle cx="7.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="13" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="37.6" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/>',
     cart: '<path d="M2.5 4H5l2.5 11h10.5l2.5-8H6"/><circle cx="9" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/>'
   };
   // the solid pictures are wider than the line ones: their own box and class
-  var WIDE_ICONS = { runs: ['hi-truck', '0 0 44 25.2'], deliveries: ['hi-truck hi-fork', '0 0 40 24'], inventory: ['hi-truck hi-bolt', '0 0 36 24'] };
+  var WIDE_ICONS = { runs: ['hi-truck', '0 0 44 25.2'], deliveries: ['hi-truck hi-fork', '0 0 40 24'], inventory: ['hi-truck hi-bolt', '0 0 36 24'], stock: ['hi-truck hi-bolt', '0 0 36 24'] };
   function homeIcon(k) {
     var w = WIDE_ICONS[k];
     return '<svg class="hi' + (w ? ' ' + w[0] : '') + '" viewBox="' + (w ? w[1] : '0 0 24 24') + '" aria-hidden="true">' + HOME_ICONS[k] + '</svg>';

@@ -1005,7 +1005,7 @@
   function cntChips(i) {
     return i.label ? i.label.split(/\s*·\s*/).map(function (c) { return '<span class="cnt-chip' + (/gauge/.test(c) ? ' ga' : '') + '">' + esc(c) + '</span>'; }).join('') : '';
   }
-  // Owners build every order; Shane the mesh ones (6.9 says so per list, older backends only for everything)
+  // Who builds which orders: 6.9 says so per list (Settings Count order builders), older backends all or nothing
   function cntCanOrder(name) { var l = cntList(name); return !!(l && (l.canOrder === undefined ? D.counts.canOrder : l.canOrder)); }
   function cntOrderFreq(i) {
     var o = (i.orders || []).filter(function (x) { return x.q; }); if (!o.length) return 'No orders on file';
@@ -1157,7 +1157,7 @@
     }
     send();
   }
-  // Owners: build an order (mastic counts up to a truckload). Emailed to Mark (mesh orders Shane builds: to Shane, Mark cc’d), then logged as ordered.
+  // Owners: build an order (mastic counts up to a truckload). Emailed to Mark (orders Shane builds: to Shane, Mark cc’d), then logged as ordered.
   var cntOrd = {};
   function cntMailWho() { return esc(D.counts.orderTo || 'Count order email not set') + (D.counts.orderCc ? ', copy to Mark' : ''); }
   function cntOrderQty(i, l) { if (i.id in cntOrd) return cntOrd[i.id]; return i.orderQty && !i.onOrder && (l.prefill === 'all' || cntLow(i)) ? i.orderQty : 0; }

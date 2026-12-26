@@ -1171,6 +1171,7 @@
     h += '<div class="card" style="margin-top:12px">' + its.map(function (i) {
       var q = cntOrderQty(i, l);
       return '<div class="row hf-crow' + (q ? ' ok' : '') + '"><span class="main"><div class="hf-size">' + esc(i.item) + (l.truck ? ' <span class="cnt-chip">' + i.plant + '</span>' : '') + '</div>' +
+        (/^Mesh/.test(i.list) && i.label ? '<div>' + cntChips(i) + '</div>' : '') +
         '<div class="meta">Have ' + cntQty(i) + (cntNeed(i) ? ' <span class="pill red">low</span>' : '') + (i.onOrder ? ' ' + cntOnOrder(i) : '') + ' · ' + cntOrderFreq(i) + '</div>' +
         (cntSoon(i) !== null ? '<div class="cnt-tip">🚚 Hits the order point in ' + cntSoonText(cntSoon(i)) + ': add it to save freight' + (!q ? ' <button class="link" data-act="cntAdd" data-id="' + esc(i.id) + '">Add ' + i.orderQty + '</button>' : '') + '</div>' : '') +
         (cntTwoTip(i) ? '<div class="cnt-tip">💡 ' + cntTwoTip(i) + (q && q < i.orderQty * 2 ? ' <button class="link" data-act="cntTwo" data-id="' + esc(i.id) + '">Make it ' + i.orderQty * 2 + '</button>' : '') + '</div>' : '') + '</span>' +

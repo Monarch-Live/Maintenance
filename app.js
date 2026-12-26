@@ -370,8 +370,8 @@
     $('#moreBtn').hidden = !moreTabs.length || homeOn(); // Home has a button for every section, so no More
     $('#moreBtn').classList.toggle('on', moreTabs.indexOf(tab) >= 0);
     $('#badgeMore').textContent = moreTabs.reduce(function (n, t) { return n + (bdg[t] || 0); }, 0) || '';
-    $('#topTitle').textContent = !stack.length && tab === 'home' ? 'Home' : !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' :
-      sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : sec.stock ? 'Inventory' : 'Counts';
+    $('#topTitle').textContent = !stack.length && tab === 'home' ? 'Home' : !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' :
+      sec.maint ? 'Maintenance' : sec.del ? 'Incoming' : sec.stock ? 'Inventory' : 'Counts';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
     $('#usageBtn').hidden = !(D.user.owner && D.usage && !D.user.noStats) || QRMODE;
@@ -1498,7 +1498,7 @@
     { k: 'forms', t: 'Forms that need repair', d: 'Report a form, out of service', len: '0:22', on: function (s) { return s.maint; } },
     { k: 'holeformers-count', t: 'Hole former count', d: 'The January count, Request more', len: '0:20', on: function (s) { return s.maint && s.hf; } },
     { k: 'parts', t: 'Parts and ordering', d: 'Counts, Request order, running low', len: '0:37', on: function (s) { return s.maint; } },
-    { k: 'deliveries', t: 'Incoming deliveries', d: 'Something came in, unclaimed', len: '0:40', on: function (s) { return s.del; } },
+    { k: 'deliveries', t: 'Incoming', d: 'Something came in, unclaimed', len: '0:40', on: function (s) { return s.del; } },
     { k: 'stock', t: 'Yard stock', d: 'Fix a count, count wanted, damaged piece', len: '0:54', on: function (s) { return s.stock; } },
     { k: 'holeformers', t: 'Hole formers', d: 'See the count, Request more', len: '0:14', on: function (s) { return !s.maint && s.hf; } },
     { k: 'truck-runs', t: 'Truck runs', d: 'Today and tomorrow for every driver', len: '0:39', on: function (s) { return s.owner; }, wide: true },
@@ -2062,13 +2062,13 @@
   function byArrived(a, b) { return (b.arrived || 0) - (a.arrived || 0); }
   function byAdded(a, b) { return String(b.added || '').localeCompare(String(a.added || '')) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }); }
   function deliveriesPage() {
-    var h = '<div class="sub">Incoming deliveries · ' + PLANTS[plant] + '</div>';
+    var h = '<div class="sub">Incoming orders and packages · ' + PLANTS[plant] + '</div>';
     h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' +
       // Receive only (forklift drivers, Mark 12/4): they mark things in but don't add to the waiting list
       (D.sections && D.sections.add === false ? '' : '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ Placed an order?<span class="btn-sub">Expecting a delivery? Add it here</span></button>') +
       miniBtns() + countAskList();
     var all = delsHere(), q = delSearch.trim().toLowerCase();
-    h += '<input id="delSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search deliveries…" value="' + esc(delSearch) + '" autocomplete="off">';
+    h += '<input id="delSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search incoming…" value="' + esc(delSearch) + '" autocomplete="off">';
     if (q) {
       var words = q.split(/\s+/);
       var hits = all.filter(function (x) { var t = delText(x); return words.every(function (w) { return t.indexOf(w) >= 0; }); })
@@ -3172,7 +3172,7 @@
 
   // ---- bottom bar: up to 5 buttons. With more sections than that, the last one is "More" (Mark 12/9).
   var TAB_ORDER = ['home', 'runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock', 'counts'];
-  var TAB_NAMES = { home: 'Home', runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory', counts: 'Counts' };
+  var TAB_NAMES = { home: 'Home', runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Incoming', stock: 'Inventory', counts: 'Counts' };
   var BAR_MAX = 5;
   function tabsAllowed() {
     var s = (D && D.sections) || { maint: true };

@@ -1005,6 +1005,8 @@
   function cntChips(i) {
     return i.label ? i.label.split(/\s*·\s*/).map(function (c) { return '<span class="cnt-chip' + (/gauge/.test(c) ? ' ga' : '') + '">' + esc(c) + '</span>'; }).join('') : '';
   }
+  // Who builds which orders: 6.9 says so per list (Settings Count order builders), older backends all or nothing
+  function cntCanOrder(name) { var l = cntList(name); return !!(l && (l.canOrder === undefined ? D.counts.canOrder : l.canOrder)); }
   function cntOrderFreq(i) {
     var o = (i.orders || []).filter(function (x) { return x.q; }); if (!o.length) return 'No orders on file';
     var last = o[o.length - 1], since = o.filter(function (x) { return days(x.d, D.today) <= 3 * 365; });
@@ -1050,14 +1052,14 @@
       var st = cntStatus(l, plant), its = cntItems(l.name, plant), low = its.filter(cntNeed).length;
       return '<button class="row" data-act="cntOpen" data-id="' + esc(l.name) + '"><span class="dot' + (st.pill.indexOf('red') > 0 ? ' red' : '') + '"></span><span class="main"><div class="title">' + esc(l.title) + ' ' + st.pill + '</div>' +
         '<div class="meta">' + its.length + ' item' + (its.length === 1 ? '' : 's') + ' · ' + st.txt + '</div></span>' +
-        (low && D.counts.canOrder ? '<span class="pill red">' + low + ' low</span>' : '') + '<span class="chev">›</span></button>';
+        (low && cntCanOrder(l.name) ? '<span class="pill red">' + low + ' low</span>' : '') + '<span class="chev">›</span></button>';
     }).join('') + '</div>';
     return h;
   }
   function cntListPage(name) {
     var l = cntList(name);
     if (!l) return '<button class="back" data-act="back">‹ Back</button><div class="empty">That count isn’t on your list.</div>';
-    var its = cntItems(name, plant), st = cntStatus(l, plant), own = D.counts.canOrder;
+    var its = cntItems(name, plant), st = cntStatus(l, plant), own = cntCanOrder(name);
     var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">' + esc(l.title) + '</h1><div class="sub">' + PLANTS[plant] + ' · ' + st.txt + ' ' + st.pill + '</div>' +
       '<div class="hf-btns"><button class="btn btn-red" data-act="cntCount" data-id="' + esc(name) + '">' + (l.every ? 'Count now' : 'Update counts') + '</button>' +
       (own ? '<button class="btn btn-plain" data-act="cntOrder" data-id="' + esc(name) + '">Build order</button>' : '') + '</div>';
@@ -1079,7 +1081,7 @@
   }
   function cntItemSheet(id) {
     var i = D.counts.items.find(function (x) { return x.id === id; }); if (!i) return;
-    var own = D.counts.canOrder, h = '<h3>' + esc(i.item) + '</h3><div class="sub">' + cntChips(i) + ' ' + PLANTS[i.plant] + (i.onOrder && (own || D.counts.canReceive) ? ' ' + cntOnOrder(i) : '') + '</div>' +
+    var own = cntCanOrder(i.list), h = '<h3>' + esc(i.item) + '</h3><div class="sub">' + cntChips(i) + ' ' + PLANTS[i.plant] + (i.onOrder && (own || D.counts.canReceive) ? ' ' + cntOnOrder(i) : '') + '</div>' +
       '<div class="cnt-big">' + cntQty(i) + ' <span>' + esc(i.unit || 'on hand') + '</span></div>';
     if (i.onOrder && D.counts.canReceive) h += '<button type="button" class="btn btn-outline btn-block" style="margin:8px 0" data-act="cntCame" data-id="' + esc(i.id) + '">It came in</button>'; // Mark 12/21
     if (own && cntTwoTip(i)) h += '<div class="cnt-tip">💡 ' + cntTwoTip(i) + '</div>';
@@ -1155,19 +1157,21 @@
     }
     send();
   }
-  // Owners: build an order (mastic counts up to a truckload). Emailed to Mark only, then logged as ordered.
+  // Owners: build an order (mastic counts up to a truckload). Emailed to Mark (orders Shane builds: to Shane, Mark cc’d), then logged as ordered.
   var cntOrd = {};
+  function cntMailWho() { return esc(D.counts.orderTo || 'Count order email not set') + (D.counts.orderCc ? ', copy to Mark' : ''); }
   function cntOrderQty(i, l) { if (i.id in cntOrd) return cntOrd[i.id]; return i.orderQty && !i.onOrder && (l.prefill === 'all' || cntLow(i)) ? i.orderQty : 0; }
   function cntOrderPage(name) {
-    var l = cntList(name); if (!l || !D.counts.canOrder) return cntListPage(name);
+    var l = cntList(name); if (!l || !cntCanOrder(name)) return cntListPage(name);
     var its = cntItems(name), tot = its.reduce(function (s, i) { return s + cntOrderQty(i, l); }, 0), tk = D.counts.truckSkids;
     var h = '<button class="back" data-act="back">‹ Back</button><h1 class="detail-h">' + esc(l.title) + ' order</h1>' +
-      '<div class="sub">' + (l.truck ? 'Fill a truck. ' : 'Starts with the order qty for everything at or below its order point that isn’t already on order. 🚚 = getting close: add it now to save freight. ') + 'It’s emailed to you only (' + esc(D.counts.orderTo || 'Count order email not set') + '), ready to copy to the supplier.</div>';
+      '<div class="sub">' + (l.truck ? 'Fill a truck. ' : 'Starts with the order qty for everything at or below its order point that isn’t already on order. 🚚 = getting close: add it now to save freight. ') + 'It’s emailed to you' + (D.counts.orderCc ? '' : ' only') + ' (' + cntMailWho() + '), ready to copy to the supplier.</div>';
     if (l.truck) h += '<div class="walk-card cnt-truck' + (tot === tk ? ' full' : tot > tk ? ' over' : '') + '"><div class="walk-big">' + tot + ' <span>of ' + tk + ' skids</span></div><div class="walk-bar"><i style="width:' + Math.min(100, Math.round(tot / tk * 100)) + '%"></i></div>' +
       (D.counts.winter ? '<div class="sub">Winter: 1 1/4" and 1 1/2" go out as CS-202.</div>' : '') + '</div>';
     h += '<div class="card" style="margin-top:12px">' + its.map(function (i) {
       var q = cntOrderQty(i, l);
       return '<div class="row hf-crow' + (q ? ' ok' : '') + '"><span class="main"><div class="hf-size">' + esc(i.item) + (l.truck ? ' <span class="cnt-chip">' + i.plant + '</span>' : '') + '</div>' +
+        (/^Mesh/.test(i.list) && i.label ? '<div>' + cntChips(i) + '</div>' : '') +
         '<div class="meta">Have ' + cntQty(i) + (cntNeed(i) ? ' <span class="pill red">low</span>' : '') + (i.onOrder ? ' ' + cntOnOrder(i) : '') + ' · ' + cntOrderFreq(i) + '</div>' +
         (cntSoon(i) !== null ? '<div class="cnt-tip">🚚 Hits the order point in ' + cntSoonText(cntSoon(i)) + ': add it to save freight' + (!q ? ' <button class="link" data-act="cntAdd" data-id="' + esc(i.id) + '">Add ' + i.orderQty + '</button>' : '') + '</div>' : '') +
         (cntTwoTip(i) ? '<div class="cnt-tip">💡 ' + cntTwoTip(i) + (q && q < i.orderQty * 2 ? ' <button class="link" data-act="cntTwo" data-id="' + esc(i.id) + '">Make it ' + i.orderQty * 2 + '</button>' : '') + '</div>' : '') + '</span>' +
@@ -1185,7 +1189,7 @@
     var lines = its.map(function (i) { return { id: i.id, qty: cntOrderQty(i, l) }; }).filter(function (x) { return x.qty > 0; });
     var tot = lines.reduce(function (s, x) { return s + x.qty; }, 0);
     openSheet('<h3>Email you this order?</h3><div class="sub">' + (l.truck && tot !== D.counts.truckSkids ? '<b>' + tot + ' skids, not ' + D.counts.truckSkids + '.</b> ' : '') +
-      'It goes to ' + esc(D.counts.orderTo) + ' only and is logged as ordered today.</div>', function () {
+      'It goes to ' + (D.counts.orderCc ? cntMailWho() : esc(D.counts.orderTo) + ' only') + ' and is logged as ordered today.</div>', function () {
       closeSheet(); showBusy('Sending…');
       api('cntOrder', { list: name, lines: lines }).then(function (r) {
         hideBusy(); cntOrd = {}; stack.pop(); render(); window.scrollTo(0, 0); toast('✓ ' + r.message);

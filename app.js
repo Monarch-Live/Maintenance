@@ -3251,11 +3251,11 @@
     inventory: '<path d="M14.5 6.5a4.5 4.5 0 0 0-6 5.6L3 17.6 6.4 21l5.5-5.5a4.5 4.5 0 0 0 5.6-6l-2.9 2.9-2.9-.5-.5-2.9z"/>',
     deliveries: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/>',
     stock: '<path d="M3 13h8v8H3zM13 13h8v8h-8zM8 3h8v8H8z"/>', counts: '<path d="M5 4h14v17H5zM9 2.5h6v3H9zM8.5 11h7M8.5 15h7"/>',
-    // our straight truck: flatbed, crane folded over the back (Mark 12/26). Wider than the others, so it gets its own box
-    runs: '<path d="M1.5 15.5H22M22 19.3V7h4.5l2.5 5 4.5 1.5v5.8h-2.9M26.4 19.3H14.1M4 15.5V8L2.5 3.5 16 2v4M10.5 15.5V10H18v5.5"/><circle cx="6" cy="19.3" r="2.1"/><circle cx="12" cy="19.3" r="2.1"/><circle cx="28.5" cy="19.3" r="2.1"/>',
+    // our straight truck with the boom resting over the cab (Mark picked it 12/26). Solid and wider than the others, see .hi-truck
+    runs: '<path d="M1 16.2h30.2v2.4H1z"/><path fill-rule="evenodd" d="M32.2 18.6V10.2q0-1 1-1h3q.8 0 1.1.7l1.6 3.6 3 .8q1.3.4 1.3 1.7v2.6zM34 10.9v3h3l-1.2-3z"/><path d="M3.6 15.4L4.4 6.2 2.2 5V2.2h4.2L33.6 5.6q1 .2 1 1v1.8h-2.2V7.6L8.6 6.2l1 9.2z"/><path d="M12 9.6h8.2v5.8H12zM21.2 9.6h8.2v5.8h-8.2z"/><circle cx="7.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="13" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="37.6" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/>',
     cart: '<path d="M2.5 4H5l2.5 11h10.5l2.5-8H6"/><circle cx="9" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/>'
   };
-  function homeIcon(k) { return '<svg class="hi' + (k === 'runs' ? ' hi-truck" viewBox="0 0 35 24' : '" viewBox="0 0 24 24') + '" aria-hidden="true">' + HOME_ICONS[k] + '</svg>'; }
+  function homeIcon(k) { return '<svg class="hi' + (k === 'runs' ? ' hi-truck" viewBox="0 0 44 25.2' : '" viewBox="0 0 24 24') + '" aria-hidden="true">' + HOME_ICONS[k] + '</svg>'; }
   function isMark() { return !!(D.user.owner && /^mark\b/i.test(D.user.name || '')); } // order requests and count orders go to him
   function sinceText(ymd) { var n = isYmd(ymd) ? days(ymd, D.today) : 0; return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; }
   function homeNeeds() {

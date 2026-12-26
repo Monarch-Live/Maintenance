@@ -370,8 +370,8 @@
     $('#moreBtn').hidden = !moreTabs.length || homeOn(); // Home has a button for every section, so no More
     $('#moreBtn').classList.toggle('on', moreTabs.indexOf(tab) >= 0);
     $('#badgeMore').textContent = moreTabs.reduce(function (n, t) { return n + (bdg[t] || 0); }, 0) || '';
-    $('#topTitle').textContent = !stack.length && tab === 'home' ? 'Home' : !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming deliveries' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' :
-      sec.maint ? 'Maintenance' : sec.del ? 'Incoming deliveries' : sec.stock ? 'Inventory' : 'Counts';
+    $('#topTitle').textContent = !stack.length && tab === 'home' ? 'Home' : !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' :
+      sec.maint ? 'Maintenance' : sec.del ? 'Incoming' : sec.stock ? 'Inventory' : 'Counts';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
     var top = stack[stack.length - 1];
     $('#usageBtn').hidden = !(D.user.owner && D.usage && !D.user.noStats) || QRMODE;
@@ -1498,7 +1498,7 @@
     { k: 'forms', t: 'Forms that need repair', d: 'Report a form, out of service', len: '0:22', on: function (s) { return s.maint; } },
     { k: 'holeformers-count', t: 'Hole former count', d: 'The January count, Request more', len: '0:20', on: function (s) { return s.maint && s.hf; } },
     { k: 'parts', t: 'Parts and ordering', d: 'Counts, Request order, running low', len: '0:37', on: function (s) { return s.maint; } },
-    { k: 'deliveries', t: 'Incoming deliveries', d: 'Something came in, unclaimed', len: '0:40', on: function (s) { return s.del; } },
+    { k: 'deliveries', t: 'Incoming', d: 'Something came in, unclaimed', len: '0:40', on: function (s) { return s.del; } },
     { k: 'stock', t: 'Yard stock', d: 'Fix a count, count wanted, damaged piece', len: '0:54', on: function (s) { return s.stock; } },
     { k: 'holeformers', t: 'Hole formers', d: 'See the count, Request more', len: '0:14', on: function (s) { return !s.maint && s.hf; } },
     { k: 'truck-runs', t: 'Truck runs', d: 'Today and tomorrow for every driver', len: '0:39', on: function (s) { return s.owner; }, wide: true },
@@ -2062,13 +2062,13 @@
   function byArrived(a, b) { return (b.arrived || 0) - (a.arrived || 0); }
   function byAdded(a, b) { return String(b.added || '').localeCompare(String(a.added || '')) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }); }
   function deliveriesPage() {
-    var h = '<div class="sub">Incoming deliveries · ' + PLANTS[plant] + '</div>';
+    var h = '<div class="sub">Incoming orders and packages · ' + PLANTS[plant] + '</div>';
     h += '<button class="btn btn-red big-report" data-act="delCameIn" style="margin-top:12px">📦 Something came in</button>' +
       // Receive only (forklift drivers, Mark 12/4): they mark things in but don't add to the waiting list
       (D.sections && D.sections.add === false ? '' : '<button class="btn btn-outline big-report" data-act="delAdd" style="margin-top:8px">+ Placed an order?<span class="btn-sub">Expecting a delivery? Add it here</span></button>') +
       miniBtns() + countAskList();
     var all = delsHere(), q = delSearch.trim().toLowerCase();
-    h += '<input id="delSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search deliveries…" value="' + esc(delSearch) + '" autocomplete="off">';
+    h += '<input id="delSearchBox" class="search" style="margin-top:18px" type="search" placeholder="Search incoming…" value="' + esc(delSearch) + '" autocomplete="off">';
     if (q) {
       var words = q.split(/\s+/);
       var hits = all.filter(function (x) { var t = delText(x); return words.every(function (w) { return t.indexOf(w) >= 0; }); })
@@ -3172,7 +3172,7 @@
 
   // ---- bottom bar: up to 5 buttons. With more sections than that, the last one is "More" (Mark 12/9).
   var TAB_ORDER = ['home', 'runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock', 'counts'];
-  var TAB_NAMES = { home: 'Home', runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Deliveries', stock: 'Inventory', counts: 'Counts' };
+  var TAB_NAMES = { home: 'Home', runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Incoming', stock: 'Inventory', counts: 'Counts' };
   var BAR_MAX = 5;
   function tabsAllowed() {
     var s = (D && D.sections) || { maint: true };
@@ -3246,15 +3246,23 @@
   var OWNER_LATE = 7, OTHER_OWNER_LATE = 14; // same days as the overdue emails: Mark at 7, the other owners at 14
   var HOME_ICONS = {
     home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', todo: '<path d="M4 12.5l5 5L20 6.5"/>',
-    equipment: '<circle cx="12" cy="12" r="3.4"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M15.9 15.9l2.8 2.8M5.3 18.7l2.8-2.8M15.9 8.1l2.8-2.8"/>',
+    equipment: '<path d="M10.3 4.9V2.1h3.4v2.8l2.1.9 2-2 2.4 2.4-2 2 .9 2.1h2.8v3.4h-2.8l-.9 2.1 2 2-2.4 2.4-2-2-2.1.9v2.8h-3.4v-2.8l-2.1-.9-2 2-2.4-2.4 2-2-.9-2.1H2.1v-3.4h2.8l.9-2.1-2-2 2.4-2.4 2 2z"/><circle cx="12" cy="12" r="3"/>',
     problems: '<path d="M12 3.5L22 20.5H2zM12 10v5M12 17.6v.4"/>',
-    inventory: '<path d="M14.5 6.5a4.5 4.5 0 0 0-6 5.6L3 17.6 6.4 21l5.5-5.5a4.5 4.5 0 0 0 5.6-6l-2.9 2.9-2.9-.5-.5-2.9z"/>',
-    deliveries: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/>',
-    stock: '<path d="M3 13h8v8H3zM13 13h8v8h-8zM8 3h8v8H8z"/>', counts: '<path d="M5 4h14v17H5zM9 2.5h6v3H9zM8.5 11h7M8.5 15h7"/>',
-    runs: '<path d="M2 6h12v11H2zM14 10h4.5l3.5 3.5V17h-8z"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>',
+    inventory: '<g transform="rotate(-45 14 11)"><path d="M1.5 6.2q0-1.2 1.2-1.2H7v12H2.7q-1.2 0-1.2-1.2zM8.2 7.6h3.4v6.8H8.2zM12.7 7.6h2v6.8h-2zM15.8 7.6h2v6.8h-2zM18.9 7.6h2v6.8h-2zM22 7.6h1.6l2 1.6v3.6l-2 1.6H22z"/></g><path fill-rule="evenodd" d="M35.0 16.6L32.0 21.8L26.0 21.8L23.0 16.6L26.0 11.4L32.0 11.4zM26.3 16.6a2.7 2.7 0 1 0 5.4 0a2.7 2.7 0 1 0 -5.4 0z"/>', // bolt and nut (Mark 12/26)
+    // a forklift bringing in a skid (Mark picked it 12/26), drawn solid like the truck
+    deliveries: '<path fill-rule="evenodd" d="M2 19V11.6q0-1.2 1.2-1.2H7V3.4Q7 2 8.4 2h6.4q1 0 1.3 1l3.3 9.4q.4 1 .4 2V19zM9 4v6.4q0 1 1 1h6.6L14 4z"/><path d="M21.4 1h2v20.4h-2zM23.4 19.8H38v1.6H23.4zM25.4 5.4h11.4v9.4H25.4zM24.6 15.8h13v1.3h-13zM25.4 17.1h2v2h-2zM30.1 17.1h2v2h-2zM34.8 17.1h2v2h-2z"/><circle cx="6.4" cy="20.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="20.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+    stock: '<path fill-rule="evenodd" d="M12.4 17.6h17.4v-3.2h4v8.6h-21.4zM20.40 20.50a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0zM26.40 20.50a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0z"/><path fill-rule="evenodd" d="M7.5 11.4h17.4v-3.2h4v8.6h-21.4zM15.50 14.30a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0zM21.50 14.30a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0z"/><path fill-rule="evenodd" d="M2.6 5.2h17.4v-3.2h4v8.6h-21.4zM10.60 8.10a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0zM16.60 8.10a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0z"/>', // stacked curb inlet tops (Mark 12/26)
+    counts: '<path d="M5 4h14v17H5zM9 2.5h6v3H9zM8.5 11h7M8.5 15h7"/>',
+    // our straight truck with the boom resting over the cab (Mark picked it 12/26). Solid and wider than the others, see .hi-truck
+    runs: '<path d="M1 16.2h30.2v2.4H1z"/><path fill-rule="evenodd" d="M32.2 18.6V10.2q0-1 1-1h3q.8 0 1.1.7l1.6 3.6 3 .8q1.3.4 1.3 1.7v2.6zM34 10.9v3h3l-1.2-3z"/><path d="M3.6 15.4L4.4 6.2 2.2 5V2.2h4.2L33.6 5.6q1 .2 1 1v1.8h-2.2V7.6L8.6 6.2l1 9.2z"/><path d="M12 9.6h8.2v5.8H12zM21.2 9.6h8.2v5.8h-8.2z"/><circle cx="7.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="13" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="37.6" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/>',
     cart: '<path d="M2.5 4H5l2.5 11h10.5l2.5-8H6"/><circle cx="9" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/>'
   };
-  function homeIcon(k) { return '<svg class="hi" viewBox="0 0 24 24" aria-hidden="true">' + HOME_ICONS[k] + '</svg>'; }
+  // the solid pictures are wider than the line ones: their own box and class
+  var WIDE_ICONS = { runs: ['hi-truck', '0 0 44 25.2'], deliveries: ['hi-truck hi-fork', '0 0 40 24'], inventory: ['hi-truck hi-bolt', '0 0 36 24'], stock: ['hi-truck hi-bolt', '0 0 36 24'] };
+  function homeIcon(k) {
+    var w = WIDE_ICONS[k];
+    return '<svg class="hi' + (w ? ' ' + w[0] : '') + '" viewBox="' + (w ? w[1] : '0 0 24 24') + '" aria-hidden="true">' + HOME_ICONS[k] + '</svg>';
+  }
   function isMark() { return !!(D.user.owner && /^mark\b/i.test(D.user.name || '')); } // order requests and count orders go to him
   function sinceText(ymd) { var n = isYmd(ymd) ? days(ymd, D.today) : 0; return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; }
   function homeNeeds() {

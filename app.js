@@ -3512,6 +3512,7 @@
   function pushTurnOn() { // the phone only shows its question straight from the tap, so nothing may come before it
     Notification.requestPermission().then(function (p) {
       if (p !== 'granted') {
+        if (p === 'denied') pushSaid('no');
         toast(p === 'denied' ? 'Notifications are blocked for this app. Allow them in the ' + (isWide() ? 'browser’s site settings' : 'phone’s Settings > Notifications') + ', then try again.' : 'Notifications were not turned on.', true);
         return;
       }
@@ -3519,6 +3520,7 @@
       return pushSubscribe().then(function (s) { return pushSend(s); }).then(function (r) { hideBusy(); toast(r.message); });
     }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
   }
+  function pushSaid(what) { api('pushSaid', { what: what }).catch(function () { /* only fills in the Users tab */ }); }
   function pushTurnOff() {
     var e = store('monarch_push');
     api('pushOff', { endpoint: e }).then(function (r) {
@@ -3743,7 +3745,7 @@
       case 'prodDelete': prodAsk(id, 'Delete this item?', 'Delete', 'btn-red', 'prodDelete'); break;
       case 'pushOn': pushTurnOn(); break;
       case 'pushOff': pushTurnOff(); break;
-      case 'pushLater': store('monarch_push_later', '1'); render(); break;
+      case 'pushLater': store('monarch_push_later', '1'); render(); pushSaid(!pushCan() ? 'icon' : Notification.permission === 'denied' ? 'no' : 'later'); break;
       case 'heldSend': heldSend(id); break;
       case 'heldDrop': heldDrop(id, el.dataset.note); break;
       case 'cntSave': cntSaveCount(id); break;

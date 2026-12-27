@@ -16,6 +16,10 @@
   // ?app=inventory = opened from the "Monarch Inventory" home-screen icon: same app, starts on Inventory (Mark 12/9)
   var APPMODE = qs.get('app') === 'inventory';
 
+  // ?go=production = opened from a tapped notification
+  var GO = String(qs.get('go') || '');
+  if (GO) { qs.delete('go'); try { history.replaceState(null, '', location.pathname + (String(qs) ? '?' + qs : '')); } catch (e) { /* fine */ } }
+
   var D = null;                 // data from the sheet
   var plant = store('monarch_plant') || '';
   var tab = APPMODE ? 'stock' : 'home';
@@ -283,7 +287,7 @@
 
   function load(quiet) {
     var btn = $('#refreshBtn'); btn.classList.add('spin');
-    return api('load').then(function () { D.offline = false; render(); setTimeout(nextPrompt, 450); setTimeout(usagePing, 1500); if (!resent) { resent = true; resendOutbox(); } })
+    return api('load').then(function () { D.offline = false; render(); if (GO) { goTab(GO); GO = ''; } setTimeout(pushCheck, 1000); setTimeout(nextPrompt, 450); setTimeout(usagePing, 1500); if (!resent) { resent = true; resendOutbox(); } })
       .catch(function (e) {
         if (e.code === 'BADTOKEN' && QRMODE) return showMessage('Sticker not recognized', 'This hoist sticker isn\u2019t on Monarch\u2019s list any more. Please let Monarch know, or use the hoist link Monarch gave you.');
         if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return askForLink('Link not recognized', 'This app tried the code <b>' + esc(TOKEN) + '</b>, which isn\u2019t on the list.'); }
@@ -373,6 +377,7 @@
     $('#topTitle').textContent = !stack.length && tab === 'home' ? 'Home' : !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' : tab === 'production' ? 'Production' :
       sec.maint ? 'Maintenance' : sec.del ? 'Incoming' : sec.stock ? 'Inventory' : sec.counts ? 'Counts' : 'Production';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
+    html += pushCard();
     var top = stack[stack.length - 1];
     $('#usageBtn').hidden = !(D.user.owner && D.usage && !D.user.noStats) || QRMODE;
     $('#howtoBtn').hidden = !D.v53 || !!D.user.contractor || QRMODE;
@@ -405,6 +410,7 @@
     else if (tab === 'counts') html += countsPage();
     else if (tab === 'production') html += productionPage();
     else html += problemsPage();
+    html += pushLink();
     var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox|delSearchBox|stockSearchBox|prodSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
     view.innerHTML = html;
     if (keepFocus) { var sb = $('#' + keepFocus); if (sb) { sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); } }
@@ -3469,6 +3475,75 @@
     $('#saveBtn').textContent = btn; $('#saveBtn').classList.replace('btn-red', cls);
   }
 
+  // ------------------------------------------------------------ phone notifications (6.11, Mark 12/27): turned on once per phone
+  // D.push only comes for people Mark allows (Settings "Phone notifications"). ids = the ends of the addresses the Sheet has.
+  function pushCan() { return 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window; }
+  function pushIsIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function pushIsOn() { var e = store('monarch_push'); return !!(e && D.push && D.push.ids.indexOf(e.slice(-16)) >= 0 && pushCan() && Notification.permission === 'granted'); }
+  function pushHere() { return !!(D && D.push && !QRMODE && !stack.length && (tab === 'home' || tabsAllowed()[0] === tab)); }
+  function pushCard() { // asks once at the top of the first page; "Maybe later" leaves only the link at the bottom
+    if (!pushHere() || pushIsOn() || store('monarch_push_later') || (!pushCan() && !pushIsIos())) return '';
+    return '<div class="card push-card"><b>Get notifications on this ' + (isWide() ? 'computer' : 'phone') + '</b><div class="sub">' +
+      (pushCan() ? 'You’ll see right away when something needs you, even with the app closed.' : 'On an iPhone this only works from the Monarch icon on your home screen. Open the app from there and this button will be here.') + '</div><div class="push-btns">' +
+      (pushCan() ? '<button class="btn btn-red" data-act="pushOn">Turn on</button>' : '') + '<button class="btn btn-plain" data-act="pushLater">' + (pushCan() ? 'Maybe later' : 'OK') + '</button></div></div>';
+  }
+  function pushLink() {
+    if (!pushHere() || !pushCan()) return '';
+    return pushIsOn() ? '<div class="push-link">🔔 Notifications are on. <button class="link" data-act="pushOff">Turn off</button></div>'
+      : store('monarch_push_later') ? '<div class="push-link"><button class="link" data-act="pushOn">🔔 Turn on notifications</button></div>' : '';
+  }
+  function pushDevice() {
+    var u = navigator.userAgent;
+    return /iPhone/.test(u) ? 'iPhone' : pushIsIos() ? 'iPad' : /Android/.test(u) ? 'Android phone' : /Windows/.test(u) ? 'Windows PC' : /Mac/.test(u) ? 'Mac' : 'Computer';
+  }
+  function pushSubscribe() {
+    var raw = atob(D.push.key.replace(/-/g, '+').replace(/_/g, '/')), key = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) key[i] = raw.charCodeAt(i);
+    var opts = { userVisibleOnly: true, applicationServerKey: key };
+    return navigator.serviceWorker.ready.then(function (reg) {
+      return reg.pushManager.subscribe(opts).catch(function (e) { // left over from an older key: start clean
+        return reg.pushManager.getSubscription().then(function (s) { if (!s) throw e; return s.unsubscribe().then(function () { return reg.pushManager.subscribe(opts); }); });
+      });
+    });
+  }
+  function pushSend(sub, quiet) {
+    return api('pushOn', { sub: sub.toJSON(), device: pushDevice(), quiet: quiet }).then(function (r) { store('monarch_push', sub.endpoint); render(); return r; });
+  }
+  function pushTurnOn() { // the phone only shows its question straight from the tap, so nothing may come before it
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') {
+        toast(p === 'denied' ? 'Notifications are blocked for this app. Allow them in the ' + (isWide() ? 'browser’s site settings' : 'phone’s Settings > Notifications') + ', then try again.' : 'Notifications were not turned on.', true);
+        return;
+      }
+      showBusy('Turning on…');
+      return pushSubscribe().then(function (s) { return pushSend(s); }).then(function (r) { hideBusy(); toast(r.message); });
+    }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
+  }
+  function pushTurnOff() {
+    var e = store('monarch_push');
+    api('pushOff', { endpoint: e }).then(function (r) {
+      store('monarch_push', ''); store('monarch_push_later', '1'); render(); toast(r.message);
+      navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (s) { if (s) s.unsubscribe(); }).catch(function () { /* off in the Sheet, which is what counts */ });
+    }).catch(function (x) { toast(friendlyErr(x), true); });
+  }
+  // Now and then a phone gets a new address by itself: tell the Sheet, once each time the app opens
+  var pushChecked = false;
+  function pushCheck() {
+    var had = store('monarch_push');
+    if (pushChecked || !had || !D.push || QRMODE || !pushCan() || Notification.permission !== 'granted') return;
+    pushChecked = true;
+    navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
+      .then(function (s) { return s && s.endpoint === had ? null : (s ? Promise.resolve(s) : pushSubscribe()).then(function (n) { return pushSend(n, true); }); }).catch(function () { /* next time */ });
+  }
+  // A tapped notification opens its part of the app (?go=production, or a message when the app is already open)
+  function goTab(t) {
+    if (!t || tabsAllowed().indexOf(t) < 0) return;
+    var f = $('form', sheet); if (!sheetWrap.hidden && f && f._dirty) return; // don't lose what they're typing
+    if (!sheetWrap.hidden) closeSheet();
+    tab = t; stack = []; render(); window.scrollTo(0, 0);
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (ev) { if (D && ev.data && ev.data.go !== undefined) { goTab(ev.data.go); load(true); } });
+
   // ------------------------------------------------------------ truck runs (5.7, Mark 12/12-12/14)
   // Read live from the office truck schedule. Drivers: their own runs, today and the next day. Owners: every driver.
   var RUNS = null, runsBusy = false, runsErr = '', runsAt = 0, runsDay = 'today';
@@ -3666,6 +3741,9 @@
       case 'prodFinish': prodAsk(id, 'Is this finished?', 'Yes, finished', 'btn-green', 'prodFinish'); break;
       case 'prodUndo': prodAsk(id, 'Put this back on the list?', 'Put it back', 'btn-red', 'prodUndo'); break;
       case 'prodDelete': prodAsk(id, 'Delete this item?', 'Delete', 'btn-red', 'prodDelete'); break;
+      case 'pushOn': pushTurnOn(); break;
+      case 'pushOff': pushTurnOff(); break;
+      case 'pushLater': store('monarch_push_later', '1'); render(); break;
       case 'heldSend': heldSend(id); break;
       case 'heldDrop': heldDrop(id, el.dataset.note); break;
       case 'cntSave': cntSaveCount(id); break;

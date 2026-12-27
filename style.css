@@ -683,3 +683,11 @@ body.no-tabs .stock-savebar { bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .prod-ask { font-weight: 600; overflow-wrap: anywhere; }
 @media (min-width: 1000px) { .prod-page { max-width: 760px; } }
 .prod-page .seg { margin-top: 12px; }
+
+/* ---------- Phone notifications (Mark 12/27) */
+.push-card { padding: 14px; margin-bottom: 14px; }
+.push-card .sub { margin: 4px 0 12px; }
+.push-btns { display: flex; gap: 10px; }
+.push-btns .btn { flex: 1; margin: 0; }
+.push-link { margin: 18px 0 6px; text-align: center; font-size: 14px; }
+@media (min-width: 1000px) { .push-card { max-width: 640px; } .push-btns .btn { flex: 0 1 180px; } .push-link { text-align: left; } }

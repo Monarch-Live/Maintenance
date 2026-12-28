@@ -11,6 +11,9 @@
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* Mark 12/28: on a page too short to scroll, an iPhone home-screen app measures the screen without the clock strip on
+   top, so the bottom bar floated that much too high (59px, Production). A page always a bit taller than that avoids it. */
+html { min-height: calc(100% + env(safe-area-inset-top)); }
 body { margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
 button, input, select, textarea { font: inherit; color: inherit; }

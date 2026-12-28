@@ -414,6 +414,23 @@
     var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox|delSearchBox|stockSearchBox|prodSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
     view.innerHTML = html;
     if (keepFocus) { var sb = $('#' + keepFocus); if (sb) { sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); } }
+    var page = tab + '|' + plant + '|' + stack.map(function (x) { return x.kind + ':' + x.id; }).join('|');
+    if (page !== zoomPage) { zoomPage = page; resetZoom(); }
+  }
+  // Mark 12/28: pinched in on the hoist map, the next page opened zoomed in too. A new page starts at normal size;
+  // a refresh of the same page leaves the zoom alone. Browsers have no "zoom out" call, but holding the page's
+  // largest zoom at 1 for a moment does it, and then pinching works again.
+  var zoomPage = '', zoomTimer = 0;
+  function resetZoom() {
+    var vv = window.visualViewport, m = document.querySelector('meta[name=viewport]');
+    if (!m || !vv || vv.scale < 1.01 || zoomTimer) return;
+    var was = m.getAttribute('content');
+    m.setAttribute('content', was + ', maximum-scale=1');
+    zoomTimer = setTimeout(function () {
+      var de = document.documentElement;
+      m.setAttribute('content', was); zoomTimer = 0;
+      de.style.width = '99.9%'; void de.offsetWidth; de.style.width = ''; // Chrome only allows pinching again after a new layout
+    }, 400);
   }
 
   function renderPlantToggle() {

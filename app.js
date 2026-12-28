@@ -16,6 +16,10 @@
   // ?app=inventory = opened from the "Monarch Inventory" home-screen icon: same app, starts on Inventory (Mark 12/9)
   var APPMODE = qs.get('app') === 'inventory';
 
+  // ?go=production = opened from a tapped notification
+  var GO = String(qs.get('go') || '');
+  if (GO) { qs.delete('go'); try { history.replaceState(null, '', location.pathname + (String(qs) ? '?' + qs : '')); } catch (e) { /* fine */ } }
+
   var D = null;                 // data from the sheet
   var plant = store('monarch_plant') || '';
   var tab = APPMODE ? 'stock' : 'home';
@@ -163,7 +167,7 @@
   // saves once. Saves the phone never heard back about are kept on the phone and sent again when the app next opens.
   var pending = {}, jobs = [], curJob = null, apiStarted = 0, resent = false;
   function pendKey(action, b) {
-    var id = b.taskId || b.issueId || b.partId || b.orderId || (action === 'formStatus' ? b.id : '');
+    var id = b.taskId || b.issueId || b.partId || b.orderId || b.prodId || (action === 'formStatus' ? b.id : '');
     return id ? action + ':' + id : '';
   }
   function newRid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -283,7 +287,7 @@
 
   function load(quiet) {
     var btn = $('#refreshBtn'); btn.classList.add('spin');
-    return api('load').then(function () { D.offline = false; render(); setTimeout(nextPrompt, 450); setTimeout(usagePing, 1500); if (!resent) { resent = true; resendOutbox(); } })
+    return api('load').then(function () { D.offline = false; render(); if (GO) { goTab(GO); GO = ''; } setTimeout(pushCheck, 1000); setTimeout(nextPrompt, 450); setTimeout(usagePing, 1500); if (!resent) { resent = true; resendOutbox(); } })
       .catch(function (e) {
         if (e.code === 'BADTOKEN' && QRMODE) return showMessage('Sticker not recognized', 'This hoist sticker isn\u2019t on Monarch\u2019s list any more. Please let Monarch know, or use the hoist link Monarch gave you.');
         if (e.code === 'BADTOKEN') { D = null; store('monarch_data', ''); return askForLink('Link not recognized', 'This app tried the code <b>' + esc(TOKEN) + '</b>, which isn\u2019t on the list.'); }
@@ -360,7 +364,7 @@
     // Monarch Live (Mark 12/1, 12/9): the Users tab says who sees Maintenance, Deliveries and Inventory.
     // Up to 5 buttons on the bar; with more, the last is "More" and the person picks which stay on the bar.
     var sec = D.sections || { maint: true, del: false }, allowed = tabsAllowed(), bar = barTabs(), shown = allowed.length, bdg = tabBadges();
-    var BADGE_EL = { todo: 'badgeTodo', problems: 'badgeProblems', inventory: 'badgeInv', deliveries: 'badgeDel', stock: 'badgeStock', counts: 'badgeCounts' };
+    var BADGE_EL = { todo: 'badgeTodo', problems: 'badgeProblems', inventory: 'badgeInv', deliveries: 'badgeDel', stock: 'badgeStock', counts: 'badgeCounts', production: 'badgeProd' };
     Object.keys(BADGE_EL).forEach(function (t) { var el = document.getElementById(BADGE_EL[t]); if (el) el.textContent = bdg[t] || ''; });
     document.querySelectorAll('#tabs button[data-tab]').forEach(function (b) {
       b.hidden = bar.indexOf(b.dataset.tab) < 0;
@@ -370,13 +374,14 @@
     $('#moreBtn').hidden = !moreTabs.length || homeOn(); // Home has a button for every section, so no More
     $('#moreBtn').classList.toggle('on', moreTabs.indexOf(tab) >= 0);
     $('#badgeMore').textContent = moreTabs.reduce(function (n, t) { return n + (bdg[t] || 0); }, 0) || '';
-    $('#topTitle').textContent = !stack.length && tab === 'home' ? 'Home' : !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' :
-      sec.maint ? 'Maintenance' : sec.del ? 'Incoming' : sec.stock ? 'Inventory' : 'Counts';
+    $('#topTitle').textContent = !stack.length && tab === 'home' ? 'Home' : !stack.length && tab === 'runs' ? 'Truck runs' : !stack.length && tab === 'deliveries' ? 'Incoming' : !stack.length && tab === 'stock' ? 'Inventory' : tab === 'counts' ? 'Counts' : tab === 'production' ? 'Production' :
+      sec.maint ? 'Maintenance' : sec.del ? 'Incoming' : sec.stock ? 'Inventory' : sec.counts ? 'Counts' : 'Production';
     var html = D.offline ? '<div class="offline">Offline: showing the last saved copy. Changes need a signal.</div>' : '';
+    html += pushCard();
     var top = stack[stack.length - 1];
     $('#usageBtn').hidden = !(D.user.owner && D.usage && !D.user.noStats) || QRMODE;
     $('#howtoBtn').hidden = !D.v53 || !!D.user.contractor || QRMODE;
-    usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', hf: 'forms', hfcount: 'forms', usage: 'usage', cnt: 'counts', cntcount: 'counts', cntorder: 'counts' }[top.kind] : tab);
+    usageNote(top ? { equip: tab, issue: 'problems', hoists: 'hoists', forms: 'forms', hf: 'forms', hfcount: 'forms', usage: 'usage', cnt: 'counts', cntcount: 'counts', cntorder: 'counts', prodlist: 'production', proditem: 'production' }[top.kind] : tab);
     // Mark 12/25: no bottom bar on a phone's Home, its buttons already go everywhere (the PC side menu stays)
     var noTabs = !!D.user.contractor || shown < 2 || (tab === 'home' && !top && !isWide());
     $('#tabs').hidden = noTabs;
@@ -393,6 +398,8 @@
     else if (top && top.kind === 'cnt') html += cntListPage(top.id);
     else if (top && top.kind === 'cntcount') html += cntCountPage(top.id);
     else if (top && top.kind === 'cntorder') html += cntOrderPage(top.id);
+    else if (top && top.kind === 'prodlist') html += prodListPage(top.id);
+    else if (top && top.kind === 'proditem') html += prodItemPage(top.id);
     else if (tab === 'home') html += homePage();
     else if (tab === 'runs') html += runsPage();
     else if (tab === 'todo') html += todoPage();
@@ -401,8 +408,10 @@
     else if (tab === 'deliveries') html += deliveriesPage();
     else if (tab === 'stock') html += stockPage();
     else if (tab === 'counts') html += countsPage();
+    else if (tab === 'production') html += productionPage();
     else html += problemsPage();
-    var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox|delSearchBox|stockSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
+    html += pushLink();
+    var keepFocus = document.activeElement && /^(searchBox|invSearchBox|formSearchBox|delSearchBox|stockSearchBox|prodSearchBox)$/.test(document.activeElement.id) && document.activeElement.id;
     view.innerHTML = html;
     if (keepFocus) { var sb = $('#' + keepFocus); if (sb) { sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); } }
   }
@@ -416,6 +425,7 @@
       el.innerHTML = ys.map(function (y) { return '<button data-yard="' + y + '" class="' + (y === yardNow() ? 'on' : '') + '">' + PLANTS[y] + '</button>'; }).join('');
       return;
     }
+    if (tab === 'production' && prodOn() && D.production.plants.length < 2) { el.hidden = true; return; } // one plant only
     if (D.user.plants.length < 2) { el.hidden = true; return; }
     el.hidden = false;
     el.innerHTML = D.user.plants.map(function (p) {
@@ -3175,13 +3185,13 @@
   }, 30000);
 
   // ---- bottom bar: up to 5 buttons. With more sections than that, the last one is "More" (Mark 12/9).
-  var TAB_ORDER = ['home', 'runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock', 'counts'];
-  var TAB_NAMES = { home: 'Home', runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Incoming', stock: 'Inventory', counts: 'Counts' };
+  var TAB_ORDER = ['home', 'runs', 'todo', 'equipment', 'problems', 'inventory', 'deliveries', 'stock', 'counts', 'production'];
+  var TAB_NAMES = { home: 'Home', runs: 'Truck runs', todo: 'To do', equipment: 'Equipment', problems: 'Problems', inventory: 'Parts', deliveries: 'Incoming', stock: 'Inventory', counts: 'Counts', production: 'Production' };
   var BAR_MAX = 5;
   function tabsAllowed() {
     var s = (D && D.sections) || { maint: true };
     if (D && D.user && D.user.contractor) return [];
-    var list = TAB_ORDER.filter(function (t) { return t === 'home' ? false : t === 'runs' ? !!s.runs : t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : t === 'counts' ? !!s.counts : s.maint !== false; });
+    var list = TAB_ORDER.filter(function (t) { return t === 'home' ? false : t === 'runs' ? !!s.runs : t === 'deliveries' ? !!s.del : t === 'stock' ? !!s.stock : t === 'counts' ? !!s.counts : t === 'production' ? !!(s.production && prodOn()) : s.maint !== false; });
     return list.length > 1 ? ['home'].concat(list) : list; // someone with one section (Jayden) goes straight to it
   }
   function homeOn() { return tabsAllowed()[0] === 'home'; }
@@ -3201,7 +3211,7 @@
   function tabBadges() {
     return { todo: tasksHere().filter(function (t) { return taskState(t).n < 0; }).length + (D.sections && D.sections.maint === false ? 0 : formsToFix().length), problems: openIssuesHere().length,
              inventory: D.parts ? needsOrder().length : 0, deliveries: D.sections && D.sections.del ? unclaimedHere().length : 0,
-             stock: D.stock ? stockRequests().length : 0, counts: cntOn() ? cntDueCount() : 0 };
+             stock: D.stock ? stockRequests().length : 0, counts: cntOn() ? cntDueCount() : 0, production: prodHere('', false).length };
   }
   function formMore() {
     var all = tabsAllowed().filter(function (t) { return t !== 'home'; }), bar = barTabs(), b = tabBadges(), hidden = homeOn() ? [] : all.filter(function (t) { return bar.indexOf(t) < 0; });
@@ -3256,6 +3266,7 @@
     // a forklift bringing in a skid (Mark picked it 12/26), drawn solid like the truck
     deliveries: '<path fill-rule="evenodd" d="M2 19V11.6q0-1.2 1.2-1.2H7V3.4Q7 2 8.4 2h6.4q1 0 1.3 1l3.3 9.4q.4 1 .4 2V19zM9 4v6.4q0 1 1 1h6.6L14 4z"/><path d="M21.4 1h2v20.4h-2zM23.4 19.8H38v1.6H23.4zM25.4 5.4h11.4v9.4H25.4zM24.6 15.8h13v1.3h-13zM25.4 17.1h2v2h-2zM30.1 17.1h2v2h-2zM34.8 17.1h2v2h-2z"/><circle cx="6.4" cy="20.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="20.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/>',
     stock: '<path fill-rule="evenodd" d="M12.4 17.6h17.4v-3.2h4v8.6h-21.4zM20.40 20.50a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0zM26.40 20.50a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0z"/><path fill-rule="evenodd" d="M7.5 11.4h17.4v-3.2h4v8.6h-21.4zM15.50 14.30a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0zM21.50 14.30a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0z"/><path fill-rule="evenodd" d="M2.6 5.2h17.4v-3.2h4v8.6h-21.4zM10.60 8.10a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0zM16.60 8.10a0.5 0.5 0 1 0 1.0 0a0.5 0.5 0 1 0 -1.0 0z"/>', // stacked curb inlet tops (Mark 12/26)
+    production: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/>', // a precast piece
     counts: '<path d="M5 4h14v17H5zM9 2.5h6v3H9zM8.5 11h7M8.5 15h7"/>',
     // our straight truck with the boom resting over the cab (Mark picked it 12/26). Solid and wider than the others, see .hi-truck
     runs: '<path d="M1 16.2h30.2v2.4H1z"/><path fill-rule="evenodd" d="M32.2 18.6V10.2q0-1 1-1h3q.8 0 1.1.7l1.6 3.6 3 .8q1.3.4 1.3 1.7v2.6zM34 10.9v3h3l-1.2-3z"/><path d="M3.6 15.4L4.4 6.2 2.2 5V2.2h4.2L33.6 5.6q1 .2 1 1v1.8h-2.2V7.6L8.6 6.2l1 9.2z"/><path d="M12 9.6h8.2v5.8H12zM21.2 9.6h8.2v5.8h-8.2z"/><circle cx="7.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="13" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18.5" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="37.6" cy="22.3" r="1.9" fill="none" stroke="currentColor" stroke-width="1.7"/>',
@@ -3368,6 +3379,172 @@
         (!d.found ? '<div class="rcard rnone">No truck schedule for today</div>' : !runs.length ? '<div class="rcard rnone">No runs for you on the schedule</div>' : me.off ? '<div class="rcard rnone">Off</div>' : runs.map(function (r) { return runCard(me, r); }).join(''));
     }).join('');
   }
+
+  // ------------------------------------------------------------ Production (6.10, Mark 12/27): pieces to make at Strinestown, was its own app
+  // Product lists with the open count in red > the list (To make / Finished, by month) > the item with its note and drawing.
+  // level: 1 = add, 2 = add + finish, 3 = also delete (Users column "Production"; owners have it all).
+  var prodTab = 'open', prodQ = '';
+  function prodOn() { return !!(D && D.production && D.production.items); }
+  function prodPlant() { return D.production.plants.indexOf(plant) >= 0 ? plant : D.production.plants[0]; } // one-plant section: always that plant
+  function prodHere(product, done) {
+    return !prodOn() ? [] : D.production.items.filter(function (i) { return i.plant === prodPlant() && (!product || i.product === product) && (done === undefined || !!i.done === done); });
+  }
+  function prodItem(id) { return prodOn() ? D.production.items.find(function (i) { return i.id === id; }) : null; }
+  function prodDate(ymd) { return isYmd(ymd) ? new Date(ymd + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
+  function prodRow(i, withProduct) {
+    var meta = [withProduct ? i.product : '', i.done ? 'Finished ' + prodDate(i.done) + (i.doneBy ? ' by ' + i.doneBy : '') : '', i.file ? 'Drawing' : '', i.note ? 'Note' : ''].filter(Boolean).join(' · ');
+    return '<div class="row prod-row"><button type="button" class="main prod-open" data-act="prodItem" data-id="' + esc(i.id) + '"><div class="title">' + esc(i.item) + '</div>' + (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') + '</button>' +
+      (!i.done && D.production.level > 1 ? '<button type="button" class="check" data-act="prodFinish" data-id="' + esc(i.id) + '" aria-label="Finish ' + esc(i.item) + '">✓</button>' : '<span class="chev">›</span>') + '</div>';
+  }
+  function prodMonths(list, key) {
+    var out = [], last = null;
+    list.forEach(function (i) {
+      var m = isYmd(i[key]) ? new Date(i[key].slice(0, 7) + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'No date';
+      if (!last || last.m !== m) out.push(last = { m: m, rows: [] });
+      last.rows.push(i);
+    });
+    return out.map(function (g) { return '<div class="group-h">' + g.m + '</div><div class="card">' + g.rows.map(function (i) { return prodRow(i); }).join('') + '</div>'; }).join('');
+  }
+  function prodAddBtn() { return '<button class="btn btn-red btn-block prod-add" data-act="prodAdd">+ Add item</button>'; }
+  function productionPage() {
+    var h = '<div class="prod-page"><h1 class="detail-h">Production</h1><div class="sub">' + PLANTS[prodPlant()] + '</div>' + prodAddBtn() +
+      '<input class="search" id="prodSearchBox" type="search" placeholder="Search job, size or person" aria-label="Search Production" value="' + esc(prodQ) + '">';
+    var words = prodQ.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length) {
+      var hits = prodHere().filter(function (i) { var t = [i.item, i.note, i.by, i.doneBy, i.product].join(' ').toLowerCase(); return words.every(function (w) { return t.indexOf(w) >= 0; }); });
+      return h + (hits.length ? '<div class="card">' + hits.slice(0, 100).map(function (i) { return prodRow(i, true); }).join('') + '</div>' : '<div class="empty">Nothing found.</div>') + '</div>';
+    }
+    return h + '<div class="prods">' + D.production.products.map(function (p) {
+      var n = prodHere(p, false).length;
+      return '<button type="button" class="prod" data-act="prodList" data-id="' + esc(p) + '"><span>' + esc(p) + '</span>' + (n ? '<b class="num" aria-label="' + n + ' to make">' + n + '</b>' : '') + '<i class="chev">›</i></button>';
+    }).join('') + '</div></div>';
+  }
+  function prodListPage(product) {
+    var open = prodHere(product, false), done = prodHere(product, true);
+    return '<div class="prod-page"><button class="back" data-act="back">‹ Production</button><h1 class="detail-h">' + esc(product) + '</h1><div class="seg">' +
+      '<button class="' + (prodTab === 'open' ? 'on' : '') + '" data-act="prodTab" data-id="open">To make (' + open.length + ')</button>' +
+      '<button class="' + (prodTab === 'done' ? 'on' : '') + '" data-act="prodTab" data-id="done">Finished (' + done.length + ')</button></div>' +
+      (prodTab === 'open' ? prodAddBtn() + (open.length ? prodMonths(open, 'added') : '<div class="allgood">Nothing to make here.</div>')
+                          : done.length ? prodMonths(done, 'done') : '<div class="empty">Nothing finished yet.</div>') + '</div>';
+  }
+  function prodIsPdf(i) { return /\.pdf$/i.test(i.fileName); }
+  function prodItemPage(id) {
+    var i = prodItem(id), lv = prodOn() ? D.production.level : 0, h = '<div class="prod-page"><button class="back" data-act="back">‹ Back</button>';
+    if (!i) return h + '<div class="empty">That item isn’t on the list any more.</div></div>';
+    h += '<h1 class="detail-h">' + esc(i.item) + '</h1><div class="sub">' + esc(i.product) + '</div><dl class="facts"><dt>Added</dt><dd>' + prodDate(i.added) + (i.by ? ' by ' + esc(i.by) : '') + '</dd>' +
+      (i.done ? '<dt>Finished</dt><dd>' + prodDate(i.done) + (i.doneBy ? ' by ' + esc(i.doneBy) : '') + '</dd>' : '') + '</dl>';
+    if (i.note) h += '<div class="notes">' + linkify(i.note) + '</div>';
+    if (i.file) h += prodIsPdf(i) ? '<a class="prod-pic" href="' + esc(i.file) + '" target="_blank" rel="noopener"><img src="' + esc(thumbUrl(i.file)) + '" alt=""><span>Open ' + esc(i.fileName) + ' ↗</span></a>'
+      : '<button type="button" class="prod-pic" data-act="viewPhoto" data-gallery="' + esc(i.file) + '" data-i="0"><img src="' + esc(thumbUrl(i.file)) + '" alt="Drawing"><span>Tap to make it bigger</span></button>';
+    h += '<div class="prod-acts">';
+    if (lv > 1) h += i.done ? '<button class="btn btn-plain btn-block" data-act="prodUndo" data-id="' + esc(id) + '">Put back on the list</button>' : '<button class="btn btn-green btn-block" data-act="prodFinish" data-id="' + esc(id) + '">✓ Finish</button>';
+    if (!i.done && (lv > 1 || sameName(i.by, D.user.name))) h += '<button class="btn btn-plain btn-block" data-act="prodEdit" data-id="' + esc(id) + '">Change item, note or drawing</button>';
+    if (lv > 2) h += '<button class="link prod-del" data-act="prodDelete" data-id="' + esc(id) + '">Delete</button>';
+    return h + '</div></div>';
+  }
+  function prodFields(i) {
+    return '<div class="field"><label>What to make</label><input type="text" name="item" maxlength="200" placeholder="Job - piece - size - initials" value="' + esc(i ? i.item : '') + '"></div>' +
+      '<div class="field"><label>Note <span class="hint">(optional)</span></label><textarea name="note" maxlength="1000">' + esc(i ? i.note : '') + '</textarea></div>' +
+      '<div class="field"><label>Photo or PDF drawing <span class="hint">(optional' + (i && i.file ? ', replaces the one there now' : '') + ')</span></label><label class="btn btn-plain" style="margin:0">📎 Pick a photo or PDF<input type="file" accept="image/*,application/pdf" data-file hidden></label> <span id="fileName" class="sub"></span></div>';
+  }
+  function prodPayload(v, more) {
+    if (v.item.length < 3) throw new Error('Type what needs to be made.');
+    return Object.assign({ item: v.item, note: v.note, file: pendingFile && pendingFile.data, fileName: pendingFile && pendingFile.name }, more);
+  }
+  function formProdAdd() {
+    var top = stack[stack.length - 1], cur = top && top.kind === 'prodlist' ? top.id : '';
+    openSheet('<h3>Add an item</h3><div class="field"><label>Product</label><select name="product">' + (cur ? '' : '<option value="">Pick one…</option>') + D.production.products.map(function (p) {
+      return '<option' + (p === cur ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></div>' + prodFields(), function (v) {
+      if (!v.product) throw new Error('Pick a product.');
+      return api('prodAdd', prodPayload(v, { product: v.product, plant: prodPlant() }));
+    });
+    $('#saveBtn').textContent = 'Add';
+  }
+  function formProdEdit(id) {
+    var i = prodItem(id); if (!i) return;
+    openSheet('<h3>Change this item</h3>' + prodFields(i), function (v) { return api('prodEdit', prodPayload(v, { prodId: id })); });
+  }
+  function prodAsk(id, title, btn, cls, action) {
+    var i = prodItem(id); if (!i) return;
+    if (pending[action + ':' + id]) { toast('Still sending that one…'); return; }
+    openSheet('<h3>' + title + '</h3><p class="prod-ask">' + esc(i.item) + '</p>', function () {
+      var pr = api(action, { prodId: id }), top = stack[stack.length - 1];
+      if (top && top.kind === 'proditem' && action === 'prodDelete') { stack.pop(); render(); }
+      return pr;
+    });
+    $('#saveBtn').textContent = btn; $('#saveBtn').classList.replace('btn-red', cls);
+  }
+
+  // ------------------------------------------------------------ phone notifications (6.11, Mark 12/27): turned on once per phone
+  // D.push only comes for people Mark allows (Settings "Phone notifications"). ids = the ends of the addresses the Sheet has.
+  function pushCan() { return 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window; }
+  function pushIsIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function pushIsOn() { var e = store('monarch_push'); return !!(e && D.push && D.push.ids.indexOf(e.slice(-16)) >= 0 && pushCan() && Notification.permission === 'granted'); }
+  function pushHere() { return !!(D && D.push && !QRMODE && !stack.length && (tab === 'home' || tabsAllowed()[0] === tab)); }
+  function pushCard() { // asks once at the top of the first page; "Maybe later" leaves only the link at the bottom
+    if (!pushHere() || pushIsOn() || store('monarch_push_later') || (!pushCan() && !pushIsIos())) return '';
+    return '<div class="card push-card"><b>Get notifications on this ' + (isWide() ? 'computer' : 'phone') + '</b><div class="sub">' +
+      (pushCan() ? 'You’ll see right away when something needs you, even with the app closed.' : 'On an iPhone this only works from the Monarch icon on your home screen. Open the app from there and this button will be here.') + '</div><div class="push-btns">' +
+      (pushCan() ? '<button class="btn btn-red" data-act="pushOn">Turn on</button>' : '') + '<button class="btn btn-plain" data-act="pushLater">' + (pushCan() ? 'Maybe later' : 'OK') + '</button></div></div>';
+  }
+  function pushLink() {
+    if (!pushHere() || !pushCan()) return '';
+    return pushIsOn() ? '<div class="push-link">🔔 Notifications are on. <button class="link" data-act="pushOff">Turn off</button></div>'
+      : store('monarch_push_later') ? '<div class="push-link"><button class="link" data-act="pushOn">🔔 Turn on notifications</button></div>' : '';
+  }
+  function pushDevice() {
+    var u = navigator.userAgent;
+    return /iPhone/.test(u) ? 'iPhone' : pushIsIos() ? 'iPad' : /Android/.test(u) ? 'Android phone' : /Windows/.test(u) ? 'Windows PC' : /Mac/.test(u) ? 'Mac' : 'Computer';
+  }
+  function pushSubscribe() {
+    var raw = atob(D.push.key.replace(/-/g, '+').replace(/_/g, '/')), key = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) key[i] = raw.charCodeAt(i);
+    var opts = { userVisibleOnly: true, applicationServerKey: key };
+    return navigator.serviceWorker.ready.then(function (reg) {
+      return reg.pushManager.subscribe(opts).catch(function (e) { // left over from an older key: start clean
+        return reg.pushManager.getSubscription().then(function (s) { if (!s) throw e; return s.unsubscribe().then(function () { return reg.pushManager.subscribe(opts); }); });
+      });
+    });
+  }
+  function pushSend(sub, quiet) {
+    return api('pushOn', { sub: sub.toJSON(), device: pushDevice(), quiet: quiet }).then(function (r) { store('monarch_push', sub.endpoint); render(); return r; });
+  }
+  function pushTurnOn() { // the phone only shows its question straight from the tap, so nothing may come before it
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') {
+        if (p === 'denied') pushSaid('no');
+        toast(p === 'denied' ? 'Notifications are blocked for this app. Allow them in the ' + (isWide() ? 'browser’s site settings' : 'phone’s Settings > Notifications') + ', then try again.' : 'Notifications were not turned on.', true);
+        return;
+      }
+      showBusy('Turning on…');
+      return pushSubscribe().then(function (s) { return pushSend(s); }).then(function (r) { hideBusy(); toast(r.message); });
+    }).catch(function (e) { hideBusy(); toast(friendlyErr(e), true); });
+  }
+  function pushSaid(what) { api('pushSaid', { what: what }).catch(function () { /* only fills in the Users tab */ }); }
+  function pushTurnOff() {
+    var e = store('monarch_push');
+    api('pushOff', { endpoint: e }).then(function (r) {
+      store('monarch_push', ''); store('monarch_push_later', '1'); render(); toast(r.message);
+      navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (s) { if (s) s.unsubscribe(); }).catch(function () { /* off in the Sheet, which is what counts */ });
+    }).catch(function (x) { toast(friendlyErr(x), true); });
+  }
+  // Now and then a phone gets a new address by itself: tell the Sheet, once each time the app opens
+  var pushChecked = false;
+  function pushCheck() {
+    var had = store('monarch_push');
+    if (pushChecked || !had || !D.push || QRMODE || !pushCan() || Notification.permission !== 'granted') return;
+    pushChecked = true;
+    navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); })
+      .then(function (s) { return s && s.endpoint === had ? null : (s ? Promise.resolve(s) : pushSubscribe()).then(function (n) { return pushSend(n, true); }); }).catch(function () { /* next time */ });
+  }
+  // A tapped notification opens its part of the app (?go=production, or a message when the app is already open)
+  function goTab(t) {
+    if (!t || tabsAllowed().indexOf(t) < 0) return;
+    var f = $('form', sheet); if (!sheetWrap.hidden && f && f._dirty) return; // don't lose what they're typing
+    if (!sheetWrap.hidden) closeSheet();
+    tab = t; stack = []; render(); window.scrollTo(0, 0);
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (ev) { if (D && ev.data && ev.data.go !== undefined) { goTab(ev.data.go); load(true); } });
 
   // ------------------------------------------------------------ truck runs (5.7, Mark 12/12-12/14)
   // Read live from the office truck schedule. Drivers: their own runs, today and the next day. Owners: every driver.
@@ -3558,6 +3735,17 @@
       case 'cntOrder': cntOrd = {}; go('cntorder', id); break;
       case 'cntItem': cntItemSheet(id); break;
       case 'cntCame': cntCame(id); break;
+      case 'prodList': prodTab = 'open'; go('prodlist', id); break;
+      case 'prodItem': go('proditem', id); break;
+      case 'prodTab': prodTab = id; render(); break;
+      case 'prodAdd': formProdAdd(); break;
+      case 'prodEdit': formProdEdit(id); break;
+      case 'prodFinish': prodAsk(id, 'Is this finished?', 'Yes, finished', 'btn-green', 'prodFinish'); break;
+      case 'prodUndo': prodAsk(id, 'Put this back on the list?', 'Put it back', 'btn-red', 'prodUndo'); break;
+      case 'prodDelete': prodAsk(id, 'Delete this item?', 'Delete', 'btn-red', 'prodDelete'); break;
+      case 'pushOn': pushTurnOn(); break;
+      case 'pushOff': pushTurnOff(); break;
+      case 'pushLater': store('monarch_push_later', '1'); render(); pushSaid(!pushCan() ? 'icon' : Notification.permission === 'denied' ? 'no' : 'later'); break;
       case 'heldSend': heldSend(id); break;
       case 'heldDrop': heldDrop(id, el.dataset.note); break;
       case 'cntSave': cntSaveCount(id); break;
@@ -3660,6 +3848,7 @@
     if (ev.target.id === 'invSearchBox') { invSearch = ev.target.value; render(); }
     if (ev.target.id === 'formSearchBox') { formSearch = ev.target.value; render(); }
     if (ev.target.id === 'delSearchBox') { delSearch = ev.target.value; render(); }
+    if (ev.target.id === 'prodSearchBox') { prodQ = ev.target.value; render(); }
     if (ev.target.id === 'stockSearchBox') { stockQ = ev.target.value; render(); }
     if (ev.target.id === 'pasteBox') pasteText = ev.target.value;
     if (ev.target.dataset && ev.target.dataset.hf && hfOn()) {

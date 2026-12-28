@@ -680,7 +680,7 @@
       g += vrail(262, 10, 92) + txt(268, 22, 'Bridge #7'); slots.push({ pos: 'BR7-H1', x: 262, y: 56 });
       [[6, 96], [5, 156], [4, 216]].forEach(function (b) { g += vrail(b[1], 92, 168) + txt(b[1] + 4, 104, 'Bridge #' + b[0], 'start', 10); slots.push({ pos: 'BR' + b[0] + '-H1', x: b[1], y: 136 }); });
       [[3, 30], [2, 104], [1, 176]].forEach(function (b) { g += vrail(b[1], 168, 316) + txt(b[1] + 5, 180, 'Bridge #' + b[0], 'start', 10); slots.push({ pos: 'BR' + b[0] + '-H1', x: b[1], y: 250 }); });
-      [[5, 192], [4, 222], [3, 252], [2, 282], [1, 306]].forEach(function (r) {
+      [[5, 188], [4, 215], [3, 242], [2, 269], [1, 296]].forEach(function (r) {
         g += rail(214, 380, r[1]) + txt(386, r[1] + 4, 'Rail #' + r[0]);
         slots.push({ pos: 'R' + r[0] + '-P1', x: 304, y: r[1] });
         if (r[0] === 5) slots.push({ pos: 'R5-P2', x: 356, y: r[1] });
